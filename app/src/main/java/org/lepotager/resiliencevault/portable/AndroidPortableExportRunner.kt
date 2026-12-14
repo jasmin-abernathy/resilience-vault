@@ -159,6 +159,27 @@ internal class AndroidPortableExportRunner private constructor(private val app: 
         }
     }
 
+    /** Preview only, no external deletion. A missing pin, grant or panic lease blocks the review. */
+    suspend fun reviewRetention(keepRecent: Int): PortableRetentionReview = mutex.withLock {
+        check(ready())
+        when (val result = leases.withLease(VaultAccessOperation.EXPORT) {
+            withContext(Dispatchers.IO) {
+                val enrollment = checkNotNull(PortableBackupSettings(app).read())
+                check(enrollment.armed)
+                val source = VaultSettings(app).snapshot.first()
+                val authorities = source.portableSourceUris().map { checkNotNull(it.authority) }.toSet()
+                if (source.simplexDirectEnabled) checkIndependentSimplexDestination(app, enrollment.destination)
+                val destination = SafRecoveryDestination(app, enrollment.destination, authorities)
+                PortableRetentionReview.inspect(destination.inventoryForReview(),
+                    AndroidPortableSigner.publicKey(), enrollment.signerFingerprint,
+                    enrollment.recipientFingerprint, enrollment.lastSnapshotId, keepRecent)
+            }
+        }) {
+            is VaultLeaseExecution.Completed -> result.value
+            is VaultLeaseExecution.Blocked -> error("Review blocked")
+        }
+    }
+
     suspend fun runIfDue(manual: Boolean = false): PortableRunResult = mutex.withLock {
         if (!ready()) return@withLock PortableRunResult.BLOCKED
         when (val execution = leases.withLease(VaultAccessOperation.EXPORT) {

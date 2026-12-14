@@ -2,6 +2,7 @@ package org.lepotager.resiliencevault.connectors.telegram
 
 data class TelegramRuntimeConfig(val apiId: Int, val apiHash: String) {
     val isConfigured: Boolean get() = apiId > 0 && apiHash.isNotBlank()
+    override fun toString() = "TelegramRuntimeConfig[redacted]"
 }
 data class TelegramArchiveCursor(val opaqueValue: String?)
 data class TelegramArchiveBatch(
@@ -29,5 +30,5 @@ class UnavailableTelegramBridge : TelegramBridge {
         TelegramBridgeState.Unavailable("TDLib/JNI n’est pas encore intégré au build.")
     override suspend fun exportNextBatch(cursor: TelegramArchiveCursor?): TelegramArchiveBatch =
         error("TDLib/JNI is not available")
-    override suspend fun revokeLocalSession() = Unit
+    override suspend fun revokeLocalSession(): Unit = error("TDLib/JNI is not available")
 }

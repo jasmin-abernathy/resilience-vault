@@ -35,3 +35,11 @@ telegram-tdlib/
 - aucune suppression des messages du compte dans le panic par défaut.
 
 Avant de vendoriser TDLib : vérifier chaîne de build Android reproductible, ABI, provenance, taille, mises à jour, licence/notices, bindings et CI.
+
+## Verrou de recette
+
+Tant que le build Android/JNI et la révocation effective de session ne sont pas validés,
+`TELEGRAM_NATIVE_READY=false` est un invariant de CI et le connecteur reste indisponible,
+même si les paramètres API sont configurés. L'adaptateur absent refuse l'export et la
+révocation plutôt que de renvoyer un faux succès. Sa configuration est expurgée de la
+représentation textuelle. Aucun client TDLib natif, API hash ni permission ajouté dans ce lot.

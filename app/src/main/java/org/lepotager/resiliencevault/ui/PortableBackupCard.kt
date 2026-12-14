@@ -38,6 +38,7 @@ import org.lepotager.resiliencevault.portable.PortableBackupSettings
 import org.lepotager.resiliencevault.portable.PortableAttemptStatus
 import org.lepotager.resiliencevault.portable.PortableExportSchedule
 import org.lepotager.resiliencevault.portable.PortableRunResult
+import org.lepotager.resiliencevault.portable.PortableRetentionReview
 import org.lepotager.resiliencevault.settings.VaultSettings
 import org.lepotager.resiliencevault.settings.VaultSettingsSnapshot
 import java.text.DateFormat
@@ -127,6 +128,11 @@ internal fun PortableBackupCard(snapshot: VaultSettingsSnapshot?, securityRefres
     var enrollment by remember { mutableStateOf<PortableBackupSettings.Enrollment?>(null) }
     var refresh by remember { mutableStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
+    var keepRecent by remember { mutableStateOf("7") }
+    var retentionReview by remember { mutableStateOf<PortableRetentionReview?>(null) }
+    LaunchedEffect(enrollment?.revision, enrollment?.lastSnapshotId, securityRefreshToken) {
+        retentionReview = null
+    }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val publicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { publicDocument = it }
@@ -175,7 +181,7 @@ internal fun PortableBackupCard(snapshot: VaultSettingsSnapshot?, securityRefres
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Sauvegarde externe autonome", style = MaterialTheme.typography.titleMedium)
             Text("Le téléphone chiffre avec la clé publique de l’appareil de récupération. " +
-                "Il ne possède jamais sa clé privée. Signal et SimpleX : sauvegardes natives déjà créées ; dossiers et fichiers choisis.")
+                "Il ne possède jamais sa clé privée. Signal : sauvegardes natives existantes ; SimpleX : ZIP manuel ou liaison coopérative si autorisée ; dossiers et fichiers choisis.")
             Text("Choisis un espace de récupération distinct du fournisseur des sources. " +
                 "Une lecture de retour du fichier ne garantit pas la réplication du cloud.")
             if (!gate) Text("Fonction prête pour recette mais verrouillée : audit et tests physiques nécessaires.")
@@ -261,6 +267,32 @@ internal fun PortableBackupCard(snapshot: VaultSettingsSnapshot?, securityRefres
                         finally { busy = false }
                     }
                 }, enabled = gate && !busy && current.armed) { Text("Sauvegarder maintenant") }
+                Text("Rétention des copies externes (aperçu)", style = MaterialTheme.typography.titleSmall)
+                Text("Aucune suppression automatique. L’analyse porte sur les reçus signés et les noms des archives ; elle ne vérifie pas la restauration.")
+                OutlinedTextField(value = keepRecent, onValueChange = {
+                    keepRecent = it.filter(Char::isDigit).take(3)
+                    retentionReview = null
+                }, label = { Text("Nombre minimum de copies récentes à conserver (2–100)") },
+                    enabled = gate && !busy && current.armed, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedButton(enabled = gate && !busy && current.armed &&
+                    keepRecent.toIntOrNull()?.let { it in 2..100 } == true, onClick = {
+                    val keep = keepRecent.toIntOrNull() ?: return@OutlinedButton
+                    busy = true
+                    retentionReview = null
+                    scope.launch {
+                        try { retentionReview = runner.reviewRetention(keep) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { message = "Inventaire incomplet ou inaccessible ; aucun tri proposé." }
+                        finally { busy = false }
+                    }
+                }) { Text("Analyser sans supprimer") }
+                retentionReview?.let { review ->
+                    Text("${review.signedPairs} paire(s) avec reçu signé ; ${review.unresolvedPairs} paire(s) non résolue(s).")
+                    Text("Volume déclaré par les reçus : ${review.declaredCiphertextBytes / (1024 * 1024)} Mio.")
+                    Text(review.olderCandidates?.let {
+                        "$it ancienne(s) copie(s) à examiner après un test de récupération. Aucune donnée supprimée."
+                    } ?: "Inventaire incertain : aucune ancienne copie proposée.")
+                }
             }
             message?.let { Text(it) }
         }

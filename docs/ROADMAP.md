@@ -135,3 +135,8 @@ Voir `PORTABLE-BACKUP-2026-12-14.md`.
 - [x] Réconciliation de la planification sous lease, avec configuration fraîche.
 - [x] Tests unitaires du calcul d'échéance avec changement de sélection et recul d'horloge.
 - [ ] CI du SHA, tests instrumentés et recette sur deux téléphones. Le build debug de CI reste gated.
+
+- [x] Aperçu borné et non destructif de rétention : associer reçus signés à des noms de copie,
+  choix du nombre minimal de générations, signalement d'inventaire incertain. Ne pas
+  supprimer les archives indépendantes ; politique destructive et incrémental non implémentés.
+- [x] Verrou explicite TDLib et absence de faux succès de révocation lorsque le runtime manque.

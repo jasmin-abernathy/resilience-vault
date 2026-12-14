@@ -59,6 +59,7 @@ if "android.permission.RECEIVE_SMS" in permissions:
     fail("RECEIVE_SMS must not be present in the default/main manifest")
 
 build_text = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
+require_build_flag_false(build_text, "TELEGRAM_NATIVE_READY")
 require_build_flag_false(build_text, "PRODUCTION_CRYPTO_READY")
 require_build_flag_false(build_text, "SMS_REMOTE_PANIC_READY")
 require_build_flag_false(build_text, "PORTABLE_BACKGROUND_READY")
