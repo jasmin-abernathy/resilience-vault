@@ -26,6 +26,9 @@ import org.lepotager.resiliencevault.BuildConfig
 import org.lepotager.resiliencevault.export.ExportSource
 import org.lepotager.resiliencevault.export.SelectedExportArchive
 import org.lepotager.resiliencevault.export.SelectedExportEntry
+import org.lepotager.resiliencevault.panic.AtomicFilePanicStateStore
+import org.lepotager.resiliencevault.panic.PanicPhase
+import org.lepotager.resiliencevault.panic.PanicStoreReadResult
 
 /** Versioned local Messenger contract; Android authenticates sender UID and signature.
  * No remote transport or data-store access. Explicitly paired signed fork only.
@@ -72,11 +75,12 @@ internal class SimplexCooperativeClient(private val context: Context) {
         val connection = CompletableDeferred<IBinder>()
         val replies = Channel<Reply>(1, onUndeliveredElement = { runCatching { it.close() } })
         val incoming = Messenger(Handler(Looper.getMainLooper()) { msg ->
+            // Authenticate before unparcelling an object supplied by another process.
+            if (msg.sendingUid != uid || msg.what != operation) return@Handler true
             val data = msg.data
             @Suppress("DEPRECATION")
             val fd = data.getParcelable<ParcelFileDescriptor>("archive")
-            if (msg.sendingUid != uid || msg.what != operation ||
-                data.getInt("version") != VERSION || data.getString("request") != request) {
+            if (data.getInt("version") != VERSION || data.getString("request") != request) {
                 fd?.close()
             } else {
                 val reply = Reply(msg.arg1, fd)
@@ -160,6 +164,10 @@ internal class SimplexCooperativeClient(private val context: Context) {
      */
     suspend fun requestEmergencyEraseOnce(): SimplexEraseDispatch = eraseDispatchMutex.withLock {
         check(eraseReady())
+        val stateRead = AtomicFilePanicStateStore.create(context.applicationContext).read()
+        check(SimplexEmergencyDispatchPolicy.destructionAttested(stateRead)) {
+            "Local vault key destruction not durably attested"
+        }
         val journal = context.getSharedPreferences("simplex_erase_dispatch_v1", Context.MODE_PRIVATE)
         // No retry after ambiguity. The user can still use system app settings.
         if (journal.getString("state", null) != null) return@withLock readEraseDispatch(context)

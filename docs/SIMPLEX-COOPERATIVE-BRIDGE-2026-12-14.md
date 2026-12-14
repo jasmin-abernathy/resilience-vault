@@ -45,7 +45,7 @@ reboot ou mort du processus = désarmement). La personne choisit séparément
 dans RV d'inclure le fork dans son bouton local.
 
 Sur clic explicite uniquement, RV exécute d'abord son panic ; après destruction
-confirmée des clés locales il journalise l'intention avant émission Binder.
+confirmée des clés locales (phase persistante relue et vérifiée) il journalise l'intention avant émission Binder.
 Le fork revalide son armement, le consomme et écrit une intention locale
 durable ; il demande ensuite à Android de réinitialiser **son propre
 stockage privé** via ActivityManager.clearApplicationUserData.
