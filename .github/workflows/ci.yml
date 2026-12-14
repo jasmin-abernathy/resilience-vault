@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/non-destructive-recipe-20261214]
     paths:
       - "app/**"
       - "reference-server/**"
@@ -115,4 +115,19 @@ jobs:
           name: rv-emulator-test-reports
           path: ${{ runner.temp }}/rv-test-reports/
           if-no-files-found: ignore
+          retention-days: 7
+
+
+      # This one branch produces an explicitly non-production APK after a green run.
+      - name: Audit signed non-destructive recipe APK
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/non-destructive-recipe-20261214'
+        run: bash tools/verify-recipe-apk.sh
+
+      - name: Preserve signed recipe APK and verification report
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/non-destructive-recipe-20261214'
+        uses: actions/upload-artifact@v7
+        with:
+          name: resilience-vault-non-destructive-recipe
+          path: ${{ runner.temp }}/rv-recipe/
+          if-no-files-found: error
           retention-days: 7

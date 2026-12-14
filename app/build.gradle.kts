@@ -49,7 +49,11 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            versionNameSuffix = "-recette"
+            // No account configuration or production credentials in the installable test APK.
+            buildConfigField("int", "TELEGRAM_API_ID", "0")
+            buildConfigField("String", "TELEGRAM_API_HASH", "\"\"")
+            buildConfigField("boolean", "TELEGRAM_CONFIGURED", "false")
         }
     }
 

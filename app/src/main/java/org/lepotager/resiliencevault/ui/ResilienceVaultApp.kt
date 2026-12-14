@@ -145,8 +145,9 @@ fun ResilienceVaultApp(settings: VaultSettings) {
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Resilience Vault", style = MaterialTheme.typography.headlineMedium)
-            Text("Coffre local-first. Chiffrement distant et panic verrouillés jusqu’à validation.")
+            Text(if (BuildConfig.DEBUG) "Resilience Vault — Recette" else "Resilience Vault", style = MaterialTheme.typography.headlineMedium)
+            Text(if (BuildConfig.DEBUG) "Version de test : aucune suppression réelle de documents ou messages. Sélection en lecture seule."
+                else "Coffre local-first. Chiffrement distant et panic verrouillés jusqu’à validation.")
 
             LocalPanicCard { securityRefreshToken += 1 }
             ExportPlanCard(snapshot?.exportInterval, snapshot?.localExportCommitUtcMs, onInterval = { interval ->
@@ -165,13 +166,14 @@ fun ResilienceVaultApp(settings: VaultSettings) {
             ) { signalPicker.launch(snapshot?.signalTreeUri) }
 
             SourceCard(
-                "Dossier générique",
-                if (snapshot?.genericTreeUri != null) "Dossier sélectionné."
-                else "Aucun dossier sélectionné."
+                "Dossier générique entier",
+                if (snapshot?.genericTreeUri != null) "Dossier sélectionné, sous-dossiers inclus (lecture seule)."
+                else "Choisis un dossier complet à sauvegarder, sous-dossiers inclus."
             ) { genericPicker.launch(snapshot?.genericTreeUri) }
 
             sourceSelectionError?.let { Text(it) }
             IndividualDocumentsCard(settings, snapshot)
+            ReadOnlyRecipeCard(settings, snapshot)
             PortableBackupCard(snapshot, securityRefreshToken)
             PortableRecoveryCard()
 
@@ -266,7 +268,7 @@ fun ResilienceVaultApp(settings: VaultSettings) {
                             "et des médias se fait dans les réglages de SimpleX.",
                         style = MaterialTheme.typography.bodySmall
                     )
-                    OutlinedButton(onClick = {
+                    if (!BuildConfig.DEBUG) OutlinedButton(onClick = {
                         val appDetails = android.content.Intent(
                             android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                             android.net.Uri.parse("package:chat.simplex.app")
@@ -368,7 +370,8 @@ private fun LocalPanicCard(onSecurityChanged: () -> Unit) {
             Text("Rend les données du coffre inaccessibles en détruisant les clés locales. " +
                 "Les fichiers source et la copie de récupération externe ne sont pas effacés. " +
                 "Le fork SimpleX peut être réinitialisé uniquement si explicitement autorisé et armé.")
-            Text("Sans copie de récupération vérifiée, cette action peut rendre les données définitivement irrécupérables.")
+            Text(if (BuildConfig.DEBUG) "La vraie suppression reste bloquée. Utilise la carte de simulation ci-dessous."
+                else "Sans copie de récupération vérifiée, cette action peut rendre les données définitivement irrécupérables.")
             Text(when (status) {
                 null -> "Vérification de l’état…"
                 LocalPanicStatus.LOCKED_FOR_REVIEW -> "Bouton verrouillé : audit et tests physiques requis."
