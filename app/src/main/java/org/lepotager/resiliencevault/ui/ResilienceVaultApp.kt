@@ -172,7 +172,7 @@ fun ResilienceVaultApp(settings: VaultSettings) {
 
             sourceSelectionError?.let { Text(it) }
             IndividualDocumentsCard(settings, snapshot)
-            PortableBackupCard(snapshot?.exportInterval, securityRefreshToken)
+            PortableBackupCard(snapshot, securityRefreshToken)
             PortableRecoveryCard()
 
 

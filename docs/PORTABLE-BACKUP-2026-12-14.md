@@ -74,3 +74,18 @@ exportatrice qui voudrait détenir le rôle privé de récupération.
 
 Références : https://developer.android.com/reference/android/app/job/JobInfo.Builder ;
 https://developers.google.com/tink/hybrid ; https://developer.android.com/training/data-storage/shared/documents-files .
+
+
+## Suivi des tentatives (reprise du 14 décembre)
+
+La date du dernier reçu relu n'est plus le seul indicateur. Avant toute tentative due ou
+manuelle, le runner journalise un état non confirmé, lié à la révision de sélection. Les
+échecs, l'absence de source et l'horloge incohérente sont affichés séparément. Une interruption
+de processus laisse une tentative non confirmée sans effacer la dernière copie confirmée.
+Le succès est enregistré atomiquement avec son reçu et uniquement si la sélection et
+la configuration sont encore valides. La carte observe les modifications du DataStore
+(y compris les jobs en arrière-plan) et signale une copie d'une ancienne sélection.
+Un changement de sélection ne contourne pas le contrôle de recul de l'horloge.
+La planification est réconciliée avec la configuration fraîche sous le lease EXPORT,
+et non avec une vue UI périmée. Aucune nouvelle permission, aucun effacement externe
+et aucune gate activée ; le journal est effacé avec la configuration lors du panic local.

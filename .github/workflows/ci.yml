@@ -45,7 +45,7 @@ jobs:
   android:
     needs: security-contracts
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     concurrency:
       group: android-${{ github.repository }}-${{ github.ref }}
       cancel-in-progress: true
@@ -96,7 +96,13 @@ jobs:
           chmod +x ./gradlew
           ./gradlew --version
 
-      # Validation only: no APK/AAB packaging without an explicit delivery request.
-      - name: Run validated Gradle tasks
+      # Gated debug package for CI compatibility only; no release, signing secret or distribution.
+      - name: Run validated Gradle tasks and assemble gated debug builds
         shell: bash
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest compileDebugAndroidTestKotlin lintDebug
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest compileDebugAndroidTestKotlin lintDebug assembleDebug assembleDebugAndroidTest
+
+
+      # Only an ephemeral hosted emulator, no device/account data or release keystore.
+      - name: Run instrumented tests on an isolated Android emulator
+        shell: bash
+        run: bash tools/test-android-emulator.sh

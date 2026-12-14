@@ -27,12 +27,15 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.lepotager.resiliencevault.export.ExportInterval
 import org.lepotager.resiliencevault.export.SourceSelectionGuard
 import org.lepotager.resiliencevault.portable.AndroidPortableExportRunner
 import org.lepotager.resiliencevault.portable.PortableBackupSettings
+import org.lepotager.resiliencevault.portable.PortableAttemptStatus
 import org.lepotager.resiliencevault.portable.PortableExportSchedule
 import org.lepotager.resiliencevault.portable.PortableRunResult
 import org.lepotager.resiliencevault.settings.VaultSettings
@@ -111,7 +114,7 @@ internal fun IndividualDocumentsCard(settings: VaultSettings, snapshot: VaultSet
 }
 
 @Composable
-internal fun PortableBackupCard(interval: ExportInterval?, securityRefreshToken: Int) {
+internal fun PortableBackupCard(snapshot: VaultSettingsSnapshot?, securityRefreshToken: Int) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val runner = remember(context) { AndroidPortableExportRunner.forInstallation(context) }
@@ -123,6 +126,7 @@ internal fun PortableBackupCard(interval: ExportInterval?, securityRefreshToken:
     var verifiedSigner by remember { mutableStateOf("") }
     var enrollment by remember { mutableStateOf<PortableBackupSettings.Enrollment?>(null) }
     var refresh by remember { mutableStateOf(0) }
+    var loaded by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val publicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { publicDocument = it }
@@ -140,15 +144,31 @@ internal fun PortableBackupCard(interval: ExportInterval?, securityRefreshToken:
             }
         }
     }
-    LaunchedEffect(refresh, interval, securityRefreshToken) {
+    LaunchedEffect(refresh, securityRefreshToken) {
         try {
-            enrollment = withContext(Dispatchers.IO) { config.read() }
-            if (interval != null) PortableExportSchedule.reconcile(context, interval, enrollment?.armed == true)
+            config.observe().flowOn(Dispatchers.IO).collect {
+                enrollment = it
+                loaded = true
+            }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) {
             enrollment = null
+            loaded = false
             PortableExportSchedule.cancel(context)
             message = "Configuration portable non vérifiée ; planification bloquée."
+        }
+    }
+    LaunchedEffect(loaded, snapshot?.exportInterval, enrollment?.revision, enrollment?.armed, securityRefreshToken) {
+        if (loaded && snapshot != null) {
+            try {
+                val scheduled = runner.reconcileSchedule()
+                if (gate && enrollment?.armed == true && snapshot.exportInterval != ExportInterval.MANUAL && !scheduled)
+                    message = "Planification non confirmée ; vérifie les réglages."
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                PortableExportSchedule.cancel(context)
+                message = "Planification non confirmée."
+            }
         }
     }
     Card(Modifier.fillMaxWidth()) {
@@ -190,7 +210,22 @@ internal fun PortableBackupCard(interval: ExportInterval?, securityRefreshToken:
                 Text("Empreinte du signataire : ${current.signerFingerprint}")
                 Text(current.lastCopyUtcMs?.let { "Dernière copie confirmée par relecture : " +
                     DateFormat.getDateTimeInstance().format(Date(it)) } ?: "Aucune copie externe confirmée.")
+                if (current.lastCopyUtcMs != null && current.lastSourceRevision != snapshot?.selectionRevision)
+                    Text("La dernière copie concerne une ancienne sélection de sources.", color = MaterialTheme.colorScheme.error)
                 current.lastSnapshotId?.let { Text("Identifiant du dernier instantané : $it") }
+                current.attempt?.let { attempt ->
+                    val status = when (attempt.status) {
+                        PortableAttemptStatus.UNCONFIRMED -> "En cours ou interrompue : résultat non confirmé."
+                        PortableAttemptStatus.FAILED -> "Échec : les copies précédentes sont conservées."
+                        PortableAttemptStatus.CLOCK_UNCERTAIN -> "Bloquée : horloge incohérente."
+                        PortableAttemptStatus.NO_SOURCE -> "Bloquée : aucune source sélectionnée."
+                        PortableAttemptStatus.COPIED -> "Archive et reçu relus ; restauration non attestée."
+                    }
+                    Text("Dernière tentative : $status")
+                    attempt.startedUtcMs?.let { Text(DateFormat.getDateTimeInstance().format(Date(it))) }
+                    if (attempt.sourceRevision != snapshot?.selectionRevision)
+                        Text("Cette tentative concernait une ancienne sélection.")
+                }
                 OutlinedButton(onClick = { signerPicker.launch("rv-exporter-public.der") }, enabled = gate && !busy) {
                     Text("Exporter la clé publique de signature")
                 }
