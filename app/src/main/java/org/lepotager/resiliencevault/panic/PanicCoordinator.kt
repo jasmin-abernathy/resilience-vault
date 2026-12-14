@@ -124,6 +124,29 @@ class PanicRecoveryCoordinator(
         }
     }
 
+    /** Local-button cleanup only: cannot invoke session or remote deletion even when an old
+     * panic record includes a remote intent. Never advances the global COMPLETE checkpoint. */
+    internal suspend fun resumeLocalCleanupOnly(): PostRecoveryResult {
+        val state = when (val read = store.read()) {
+            is PanicStoreReadResult.Unavailable -> return PostRecoveryResult.StorageUnavailable(read.failure)
+            is PanicStoreReadResult.Ready -> read.state
+        }
+        when (state.phase) {
+            PanicPhase.IDLE -> return PostRecoveryResult.NoPanic
+            PanicPhase.LOCAL_PENDING -> return PostRecoveryResult.LocalPhaseStillPending
+            PanicPhase.COMPLETE, PanicPhase.LEGACY_COMPLETE_UNVERIFIED ->
+                return PostRecoveryResult.Progress(report(state, null, null, null))
+            PanicPhase.POST_PENDING -> Unit
+        }
+        if (state.purgeComplete) return PostRecoveryResult.Progress(report(state, null, null, null))
+        val purge = attemptEffect(10_000L) { postEffects.purgePrivateStaging() }
+        val latest = if (purge == PanicEffectResult.COMPLETED) {
+            checkpointPostTask(state, PostTask.PURGE)
+                ?: return PostRecoveryResult.StorageUnavailable(PanicStoreFailure.COMMIT_FAILED)
+        } else state
+        return PostRecoveryResult.Progress(report(latest, purge, null, null))
+    }
+
     suspend fun resumePostDestruction(): PostRecoveryResult {
         var state = when (val read = store.read()) {
             is PanicStoreReadResult.Unavailable ->

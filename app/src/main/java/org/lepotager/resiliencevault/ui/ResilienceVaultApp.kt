@@ -34,6 +34,11 @@ import java.util.Date
 import kotlinx.coroutines.launch
 import org.lepotager.resiliencevault.BuildConfig
 import org.lepotager.resiliencevault.connectors.ConnectorStatus
+import org.lepotager.resiliencevault.export.ExportInterval
+import org.lepotager.resiliencevault.export.ExportSchedule
+import org.lepotager.resiliencevault.export.ExportDueStatus
+import org.lepotager.resiliencevault.panic.AndroidLocalPanicAction
+import org.lepotager.resiliencevault.panic.LocalPanicStatus
 import org.lepotager.resiliencevault.connectors.simplex.SimplexExportConnector
 import org.lepotager.resiliencevault.crypto.AndroidFirstInstallSecurityCeremony
 import org.lepotager.resiliencevault.crypto.AndroidInstallationSecurityMutationCoordinator
@@ -115,6 +120,12 @@ fun ResilienceVaultApp(settings: VaultSettings) {
         ) {
             Text("Resilience Vault", style = MaterialTheme.typography.headlineMedium)
             Text("Coffre local-first. Chiffrement distant et panic verrouillés jusqu’à validation.")
+
+            LocalPanicCard { securityRefreshToken += 1 }
+            ExportPlanCard(snapshot?.exportInterval, snapshot?.localExportCommitUtcMs, onInterval = { interval ->
+                scope.launch { settings.setExportInterval(interval) }
+            })
+
 
             SourceCard(
                 "Signal",
@@ -212,12 +223,82 @@ fun ResilienceVaultApp(settings: VaultSettings) {
 
             RemotePanicPreparationCard(securityRefreshToken)
 
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Bouton d’urgence", style = MaterialTheme.typography.titleMedium)
-                    Text("Désactivé tant que clés, suppression distante et interruptions ne sont pas validées.")
-                    Button(onClick = {}, enabled = false) { Text("Validation requise") }
+        }
+    }
+}
+
+@Composable
+private fun ExportPlanCard(interval: ExportInterval?, lastLocalCommit: Long?, onInterval: (ExportInterval) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Exports réguliers", style = MaterialTheme.typography.titleMedium)
+            Text("Cadence souhaitée")
+            ExportInterval.entries.forEach { choice ->
+                val label = when (choice) {
+                    ExportInterval.MANUAL -> "Manuel"
+                    ExportInterval.EVERY_6_HOURS -> "Toutes les 6 heures"
+                    ExportInterval.DAILY -> "Tous les jours"
+                    ExportInterval.WEEKLY -> "Chaque semaine"
                 }
+                if (interval == choice) Button(onClick = { onInterval(choice) }) { Text(label) }
+                else OutlinedButton(onClick = { onInterval(choice) }, enabled = interval != null) { Text(label) }
+            }
+            Text("La préférence est enregistrée, mais aucune tâche de fond n’est armée. " +
+                "La clé locale exige une authentification Android à chaque ouverture.")
+            Text("Signal et les dossiers : fichiers autorisés. SimpleX : dernier ZIP fourni, " +
+                "pas les nouveaux messages de l’application. Telegram reste indisponible.")
+            if (interval != null) {
+                Text(when (ExportSchedule.status(interval, lastLocalCommit, System.currentTimeMillis())) {
+                    ExportDueStatus.MANUAL -> "Export manuel uniquement."
+                    ExportDueStatus.DUE -> "Export local attendu ; non exécuté automatiquement."
+                    ExportDueStatus.NOT_DUE -> "Prochaine échéance non atteinte."
+                    ExportDueStatus.CLOCK_UNCERTAIN -> "Horloge incertaine ; échéance non fiable."
+                })
+            }
+            Text(if (lastLocalCommit == null) "Aucun export local confirmé."
+                else "Dernier export local : " + DateFormat.getDateTimeInstance().format(Date(lastLocalCommit)))
+            Text("Aucune sauvegarde récupérable n’est attestée par ce réglage.")
+        }
+    }
+}
+
+@Composable
+private fun LocalPanicCard(onSecurityChanged: () -> Unit) {
+    val context = LocalContext.current
+    val action = remember(context) { AndroidLocalPanicAction.forInstallation(context) }
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<LocalPanicStatus?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(action) {
+        status = action.resume()
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Suppression locale", style = MaterialTheme.typography.titleMedium)
+            Text("Rend les données du coffre inaccessibles en détruisant les clés locales. " +
+                "Les applications d’origine, leurs fichiers et la copie de récupération externe ne sont pas effacés.")
+            Text("Sans copie de récupération vérifiée, cette action peut rendre les données définitivement irrécupérables.")
+            Text(when (status) {
+                null -> "Vérification de l’état…"
+                LocalPanicStatus.LOCKED_FOR_REVIEW -> "Bouton verrouillé : audit et tests physiques requis."
+                LocalPanicStatus.NOT_REQUESTED -> "Aucune suppression demandée."
+                LocalPanicStatus.LOCAL_PENDING -> "Suppression locale en attente ; ne pas considérer les données comme effacées."
+                LocalPanicStatus.LOCAL_KEYS_DESTROYED -> "Clés locales détruites ; nettoyage des copies gérées encore incomplet."
+                LocalPanicStatus.LOCAL_CLEANUP_COMPLETE -> "Clés et copies de cette application traitées. Aucune suppression distante attestée."
+                LocalPanicStatus.UNAVAILABLE -> "État de suppression indisponible : résultat non confirmé."
+            })
+            Button(onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        status = action.request()
+                        onSecurityChanged()
+                    } finally { busy = false }
+                }
+            }, enabled = BuildConfig.PRODUCTION_CRYPTO_READY && !busy &&
+                status in setOf(LocalPanicStatus.NOT_REQUESTED, LocalPanicStatus.LOCAL_PENDING,
+                    LocalPanicStatus.LOCAL_KEYS_DESTROYED)) {
+                Text("Supprimer mes données locales")
             }
         }
     }

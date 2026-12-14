@@ -94,3 +94,18 @@ et aux validations sur appareil réel.
 
 Aucun ZIP sélectionné ne devient automatiquement sauvegardé : l'upload, le panic SimpleX
 et la désinstallation ne sont pas implémentés.
+
+## H — reprise du 14 décembre 2026 (non activée)
+
+- [x] préférence de cadence et calcul d'échéance depuis un commit local
+- [x] noyau d'inventaire SAF strict et ZIP en flux chiffré dans une zone privée
+- [x] commit local après authentification de la lecture intégrale, sans écrasement des autres snapshots
+- [x] orchestration du bouton local (admission/clé/nettoyage/reprise) en code, toujours gated
+- [ ] clé d'écriture background auditée et worker Android réel
+- [ ] export coopératif SimpleX de contenus sélectionnés + intégration Telegram
+- [ ] sauvegarde externe indépendante et rotation/rétention incrémentale
+- [ ] restauration transactionnelle des grands snapshots sur second appareil
+- [ ] audit du lot, CI finale et tests physiques Android avant activation
+
+Voir [le lot de reprise](EXPORTS-LOCAL-PANIC-2026-12-14.md). Aucun export périodique
+ou effacement réel n'est activé dans ce build ; une date locale n'atteste jamais une restauration.

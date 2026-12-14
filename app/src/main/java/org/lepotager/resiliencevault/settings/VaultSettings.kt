@@ -2,10 +2,12 @@ package org.lepotager.resiliencevault.settings
 
 import android.content.Context
 import android.net.Uri
+import org.lepotager.resiliencevault.export.ExportInterval
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -16,7 +18,10 @@ data class VaultSettingsSnapshot(
     val signalTreeUri: Uri? = null,
     val simplexExportUri: Uri? = null,
     val genericTreeUri: Uri? = null,
-    val telegramEnabled: Boolean = false
+    val telegramEnabled: Boolean = false,
+    val exportInterval: ExportInterval = ExportInterval.MANUAL,
+    val localExportCommitUtcMs: Long? = null,
+    val selectionRevision: Long = 0
 )
 
 class VaultSettings(private val context: Context) {
@@ -25,6 +30,9 @@ class VaultSettings(private val context: Context) {
         val simplexExport = stringPreferencesKey("simplex_export_uri")
         val genericTree = stringPreferencesKey("generic_tree_uri")
         val telegramEnabled = booleanPreferencesKey("telegram_enabled")
+        val exportInterval = stringPreferencesKey("export_interval")
+        val lastLocalCommit = longPreferencesKey("export_last_local_commit_utc_ms")
+        val selectionRevision = longPreferencesKey("export_selection_revision")
     }
 
     val snapshot: Flow<VaultSettingsSnapshot> = context.vaultDataStore.data.map { prefs ->
@@ -32,20 +40,61 @@ class VaultSettings(private val context: Context) {
             signalTreeUri = prefs.uriOrNull(Keys.signalTree),
             simplexExportUri = prefs.uriOrNull(Keys.simplexExport),
             genericTreeUri = prefs.uriOrNull(Keys.genericTree),
-            telegramEnabled = prefs[Keys.telegramEnabled] ?: false
+            telegramEnabled = prefs[Keys.telegramEnabled] ?: false,
+            exportInterval = ExportInterval.parse(prefs[Keys.exportInterval]),
+            localExportCommitUtcMs = prefs[Keys.lastLocalCommit],
+            selectionRevision = prefs[Keys.selectionRevision] ?: 0L
         )
     }
 
     suspend fun setSimplexExportUri(uri: Uri?) = context.vaultDataStore.edit {
-        it.putOrRemove(Keys.simplexExport, uri)
+        if (it.uriOrNull(Keys.simplexExport) != uri) {
+            it.putOrRemove(Keys.simplexExport, uri)
+            invalidateLocalCommit(it)
+        }
     }
 
     suspend fun setSignalTree(uri: Uri?) = context.vaultDataStore.edit {
-        it.putOrRemove(Keys.signalTree, uri)
+        if (it.uriOrNull(Keys.signalTree) != uri) {
+            it.putOrRemove(Keys.signalTree, uri)
+            invalidateLocalCommit(it)
+        }
     }
 
     suspend fun setGenericTree(uri: Uri?) = context.vaultDataStore.edit {
-        it.putOrRemove(Keys.genericTree, uri)
+        if (it.uriOrNull(Keys.genericTree) != uri) {
+            it.putOrRemove(Keys.genericTree, uri)
+            invalidateLocalCommit(it)
+        }
+    }
+
+    internal suspend fun forgetExportSelections() = context.vaultDataStore.edit {
+        it.remove(Keys.signalTree)
+        it.remove(Keys.simplexExport)
+        it.remove(Keys.genericTree)
+        it.remove(Keys.exportInterval)
+        it.remove(Keys.telegramEnabled)
+        invalidateLocalCommit(it)
+    }
+
+    // Commit time is local only, never evidence of distant backup or recovery.
+    internal suspend fun recordLocalCommit(expectedSelectionRevision: Long, utcMs: Long) {
+        require(utcMs > 0)
+        context.vaultDataStore.edit {
+            check((it[Keys.selectionRevision] ?: 0L) == expectedSelectionRevision) {
+                "Selection changed during export"
+            }
+            it[Keys.lastLocalCommit] = utcMs
+        }
+    }
+
+    private fun invalidateLocalCommit(prefs: androidx.datastore.preferences.core.MutablePreferences) {
+        prefs.remove(Keys.lastLocalCommit)
+        prefs[Keys.selectionRevision] = Math.addExact(prefs[Keys.selectionRevision] ?: 0L, 1L)
+    }
+
+    suspend fun setExportInterval(interval: ExportInterval) = context.vaultDataStore.edit {
+        it[Keys.exportInterval] = interval.name
     }
 
     suspend fun setTelegramEnabled(enabled: Boolean) = context.vaultDataStore.edit {
