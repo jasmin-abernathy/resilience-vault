@@ -9,6 +9,11 @@ import org.lepotager.resiliencevault.crypto.AndroidInstallationSecurityMutationC
 import org.lepotager.resiliencevault.crypto.AndroidVaultLifecycle
 import org.lepotager.resiliencevault.export.SelectedExportFiles
 import org.lepotager.resiliencevault.settings.VaultSettings
+import org.lepotager.resiliencevault.portable.AndroidPortableExportRunner
+import org.lepotager.resiliencevault.portable.AndroidPortableSigner
+import org.lepotager.resiliencevault.portable.AndroidPortableRecoveryDevice
+import org.lepotager.resiliencevault.portable.PortableBackupSettings
+import org.lepotager.resiliencevault.portable.PortableExportSchedule
 
 /** One installation owner, no destructive operation reachable while the production gate is false. */
 internal object AndroidLocalPanicAction {
@@ -23,12 +28,21 @@ internal object AndroidLocalPanicAction {
             val post = object : PostDestructionPanicEffects {
                 override suspend fun purgePrivateStaging(): PanicEffectResult = withContext(Dispatchers.IO) {
                     // Only app-private ciphertext. Source documents and recovery copies are untouched.
+                    // Critical phase has already closed/drained the canonical lease manager,
+                    // including public-key-only export jobs. No external document is deleted.
+                    PortableExportSchedule.cancel(app)
+                    AndroidPortableSigner.destroy()
+                    SelectedExportFiles.purge(AndroidPortableExportRunner.stageDirectory(app))
+                    AndroidPortableRecoveryDevice.purgePrivate(app)
                     SelectedExportFiles.purge(SelectedExportFiles.directory(app))
                     val resolver = app.contentResolver
-                    resolver.persistedUriPermissions.filter { it.isReadPermission }.forEach {
-                        resolver.releasePersistableUriPermission(it.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    resolver.persistedUriPermissions.forEach {
+                        val flags = (if (it.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                            (if (it.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+                        if (flags != 0) resolver.releasePersistableUriPermission(it.uri, flags)
                     }
-                    check(resolver.persistedUriPermissions.none { it.isReadPermission })
+                    check(resolver.persistedUriPermissions.none { it.isReadPermission || it.isWritePermission })
+                    PortableBackupSettings(app).forget()
                     VaultSettings(app).forgetExportSelections()
                     PanicEffectResult.COMPLETED
                 }

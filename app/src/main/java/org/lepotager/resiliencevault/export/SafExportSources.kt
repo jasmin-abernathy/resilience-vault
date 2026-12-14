@@ -17,10 +17,16 @@ internal class SafExportSources(private val resolver: ContentResolver) {
         Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED
     )
 
-    fun entries(snapshot: VaultSettingsSnapshot): Sequence<SelectedExportEntry> = sequence {
+    fun entries(snapshot: VaultSettingsSnapshot, includeSimplex: Boolean = true): Sequence<SelectedExportEntry> = sequence {
         snapshot.signalTreeUri?.let { yieldAll(tree(ExportSource.SIGNAL, it)) }
         snapshot.genericTreeUri?.let { yieldAll(tree(ExportSource.GENERIC, it)) }
-        snapshot.simplexExportUri?.let { uri ->
+        snapshot.individualDocumentUris.sortedBy(Uri::toString).forEach { uri ->
+            check(PersistedDocumentAccess.hasReadAccess(resolver, uri))
+            val info = metadata(uri)
+            require(info.mime != Document.MIME_TYPE_DIR)
+            yield(entry(ExportSource.INDIVIDUAL, segment(info.name), uri, info))
+        }
+        if (includeSimplex) snapshot.simplexExportUri?.let { uri ->
             check(PersistedDocumentAccess.hasReadAccess(resolver, uri))
             val info = metadata(uri)
             require(info.mime != Document.MIME_TYPE_DIR && info.name.endsWith(".zip", ignoreCase = true))

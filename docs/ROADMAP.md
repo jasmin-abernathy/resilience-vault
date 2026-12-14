@@ -109,3 +109,14 @@ et la désinstallation ne sont pas implémentés.
 
 Voir [le lot de reprise](EXPORTS-LOCAL-PANIC-2026-12-14.md). Aucun export périodique
 ou effacement réel n'est activé dans ce build ; une date locale n'atteste jamais une restauration.
+
+## Lot portable — 14 décembre (non activé)
+- [x] Code de planification JobScheduler périodique et export manuel à clé publique (gates fermées).
+- [x] Sélection individuelle et dossiers Signal/génériques ; SimpleX écarté du parcours autonome.
+- [x] Code de reçu signé, copie SAF relue, récupération sur appareil indépendant, intégration au panic local.
+- [ ] CI du nouveau SHA, audit crypto et recette réelle, notamment restauration avant/après panic.
+- [ ] Export incrémental, rétention et ancrage indépendant du dernier reçu.
+- [ ] Connecteur Telegram natif et sélection par discussion.
+- [ ] Activation production après validation uniquement.
+
+Voir `PORTABLE-BACKUP-2026-12-14.md`.

@@ -3,6 +3,8 @@
 Base : PR #35 (elle-même empilée sur #33). État : **intégration interne non activable**, pas de release.
 Les gates crypto et SMS restent fermés. Aucun manifeste/permission/dépendance/endpoint ajouté.
 
+> Historique du lot #36. Le lot suivant implémente le pipeline autonome et la récupération indépendante, toujours verrouillés : voir `PORTABLE-BACKUP-2026-12-14.md`.
+
 ## Exports
 
 - Réglage persistant : manuel (défaut), toutes les 6 h, quotidien, hebdomadaire.

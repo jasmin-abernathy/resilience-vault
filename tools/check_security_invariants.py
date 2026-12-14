@@ -61,6 +61,7 @@ if "android.permission.RECEIVE_SMS" in permissions:
 build_text = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
 require_build_flag_false(build_text, "PRODUCTION_CRYPTO_READY")
 require_build_flag_false(build_text, "SMS_REMOTE_PANIC_READY")
+require_build_flag_false(build_text, "PORTABLE_BACKGROUND_READY")
 
 domains = {"root", "file", "database", "sharedpref", "external"}
 require_excludes(ROOT / "app/src/main/res/xml/backup_rules.xml", None, domains)

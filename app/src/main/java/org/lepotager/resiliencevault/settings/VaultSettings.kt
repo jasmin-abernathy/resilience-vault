@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -21,7 +22,8 @@ data class VaultSettingsSnapshot(
     val telegramEnabled: Boolean = false,
     val exportInterval: ExportInterval = ExportInterval.MANUAL,
     val localExportCommitUtcMs: Long? = null,
-    val selectionRevision: Long = 0
+    val selectionRevision: Long = 0,
+    val individualDocumentUris: Set<Uri> = emptySet()
 )
 
 class VaultSettings(private val context: Context) {
@@ -33,6 +35,7 @@ class VaultSettings(private val context: Context) {
         val exportInterval = stringPreferencesKey("export_interval")
         val lastLocalCommit = longPreferencesKey("export_last_local_commit_utc_ms")
         val selectionRevision = longPreferencesKey("export_selection_revision")
+        val individualDocuments = stringSetPreferencesKey("individual_documents")
     }
 
     val snapshot: Flow<VaultSettingsSnapshot> = context.vaultDataStore.data.map { prefs ->
@@ -43,7 +46,8 @@ class VaultSettings(private val context: Context) {
             telegramEnabled = prefs[Keys.telegramEnabled] ?: false,
             exportInterval = ExportInterval.parse(prefs[Keys.exportInterval]),
             localExportCommitUtcMs = prefs[Keys.lastLocalCommit],
-            selectionRevision = prefs[Keys.selectionRevision] ?: 0L
+            selectionRevision = prefs[Keys.selectionRevision] ?: 0L,
+            individualDocumentUris = (prefs[Keys.individualDocuments] ?: emptySet()).map(Uri::parse).toSet()
         )
     }
 
@@ -68,10 +72,20 @@ class VaultSettings(private val context: Context) {
         }
     }
 
+    suspend fun setIndividualDocuments(uris: Set<Uri>) = context.vaultDataStore.edit {
+        require(uris.size <= 64 && uris.all { uri -> uri.scheme == "content" })
+        val encoded = uris.map(Uri::toString).toSet()
+        if ((it[Keys.individualDocuments] ?: emptySet()) != encoded) {
+            it[Keys.individualDocuments] = encoded
+            invalidateLocalCommit(it)
+        }
+    }
+
     internal suspend fun forgetExportSelections() = context.vaultDataStore.edit {
         it.remove(Keys.signalTree)
         it.remove(Keys.simplexExport)
         it.remove(Keys.genericTree)
+        it.remove(Keys.individualDocuments)
         it.remove(Keys.exportInterval)
         it.remove(Keys.telegramEnabled)
         invalidateLocalCommit(it)

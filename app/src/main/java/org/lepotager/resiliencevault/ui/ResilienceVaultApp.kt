@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import org.lepotager.resiliencevault.export.SourceSelectionGuard
 import org.lepotager.resiliencevault.BuildConfig
 import org.lepotager.resiliencevault.connectors.ConnectorStatus
 import org.lepotager.resiliencevault.export.ExportInterval
@@ -66,16 +68,33 @@ fun ResilienceVaultApp(settings: VaultSettings) {
     val snapshot by settings.snapshot.collectAsState(initial = null)
     var securityRefreshToken by remember { mutableStateOf(0) }
 
+    var sourceSelectionError by remember { mutableStateOf<String?>(null) }
     val signalPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            PersistedTreeAccess.persistReadAccess(context.contentResolver, uri)
-            scope.launch { settings.setSignalTree(uri) }
+            scope.launch {
+                try {
+                    SourceSelectionGuard.run(context) {
+                        PersistedTreeAccess.persistReadAccess(context.contentResolver, uri)
+                        settings.setSignalTree(uri)
+                    }
+                    sourceSelectionError = null
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { sourceSelectionError = "Sélection Signal non confirmée." }
+            }
         }
     }
     val genericPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            PersistedTreeAccess.persistReadAccess(context.contentResolver, uri)
-            scope.launch { settings.setGenericTree(uri) }
+            scope.launch {
+                try {
+                    SourceSelectionGuard.run(context) {
+                        PersistedTreeAccess.persistReadAccess(context.contentResolver, uri)
+                        settings.setGenericTree(uri)
+                    }
+                    sourceSelectionError = null
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { sourceSelectionError = "Sélection du dossier non confirmée." }
+            }
         }
     }
 
@@ -92,6 +111,7 @@ fun ResilienceVaultApp(settings: VaultSettings) {
         if (uri != null) {
             scope.launch {
                 try {
+                    SourceSelectionGuard.run(context) {
                     PersistedDocumentAccess.persistReadAccess(context.contentResolver, uri)
                     val old = snapshot?.simplexExportUri
                     settings.setSimplexExportUri(uri)
@@ -103,7 +123,9 @@ fun ResilienceVaultApp(settings: VaultSettings) {
                             // The previous grant may already have been revoked.
                         }
                     }
-                } catch (_: SecurityException) {
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) {
                     simplexSelectionError = "Accès refusé : sélectionner à nouveau l’archive."
                 }
             }
@@ -123,7 +145,11 @@ fun ResilienceVaultApp(settings: VaultSettings) {
 
             LocalPanicCard { securityRefreshToken += 1 }
             ExportPlanCard(snapshot?.exportInterval, snapshot?.localExportCommitUtcMs, onInterval = { interval ->
-                scope.launch { settings.setExportInterval(interval) }
+                scope.launch {
+                    try { SourceSelectionGuard.run(context) { settings.setExportInterval(interval) } }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { sourceSelectionError = "Planification non confirmée." }
+                }
             })
 
 
@@ -138,6 +164,12 @@ fun ResilienceVaultApp(settings: VaultSettings) {
                 if (snapshot?.genericTreeUri != null) "Dossier sélectionné."
                 else "Aucun dossier sélectionné."
             ) { genericPicker.launch(snapshot?.genericTreeUri) }
+
+            sourceSelectionError?.let { Text(it) }
+            IndividualDocumentsCard(settings, snapshot)
+            PortableBackupCard(snapshot?.exportInterval, securityRefreshToken)
+            PortableRecoveryCard()
+
 
 
             Card(Modifier.fillMaxWidth()) {
@@ -243,8 +275,8 @@ private fun ExportPlanCard(interval: ExportInterval?, lastLocalCommit: Long?, on
                 if (interval == choice) Button(onClick = { onInterval(choice) }) { Text(label) }
                 else OutlinedButton(onClick = { onInterval(choice) }, enabled = interval != null) { Text(label) }
             }
-            Text("La préférence est enregistrée, mais aucune tâche de fond n’est armée. " +
-                "La clé locale exige une authentification Android à chaque ouverture.")
+            Text("La clé du coffre local exige une authentification Android à chaque ouverture. " +
+                "La sauvegarde portable utilise une configuration distincte, verrouillée jusqu’à validation.")
             Text("Signal et les dossiers : fichiers autorisés. SimpleX : dernier ZIP fourni, " +
                 "pas les nouveaux messages de l’application. Telegram reste indisponible.")
             if (interval != null) {

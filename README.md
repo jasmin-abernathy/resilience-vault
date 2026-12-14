@@ -11,7 +11,7 @@ Sources prévues :
 - **Signal** : dossier de sauvegarde locale choisi via le Storage Access Framework ;
 - **SimpleX Chat** : sélection en lecture seule d'un export ZIP effectué manuellement dans SimpleX (pas d'effacement automatisé) ;
 - **Telegram** : connecteur officiel **TDLib** isolé du reste de l’application ;
-- **dossiers génériques** : dossiers explicitement choisis, sans permission de stockage globale.
+- **dossiers génériques et fichiers individuels** : documents explicitement choisis, sans permission de stockage globale.
 
 ## État du bootstrap
 
@@ -28,6 +28,7 @@ Cette base contient notamment :
 - contrat DELETE-only, provisioning et serveur local de référence SQLite ;
 - une frontière de synchronisation documentée, sans activation du coffre distant de production ;
 - CI Android + invariants de sécurité + tests du serveur de référence.
+- pipeline autonome portable (chiffrement à clé publique, reçu signé, planification Android, récupération indépendante et intégration au panic local), encore verrouillé ; SimpleX exclu de ce pipeline.
 
 Le backend de production, la preuve d'effacement authentifiée, la récupération multi-appareil de bout en bout et les capacités sensibles restent volontairement verrouillés jusqu'aux audits et tests physiques prévus. L'app ne prétend donc pas encore fournir une sauvegarde de production ou un effacement d'urgence fiable.
 
@@ -49,6 +50,7 @@ Documentation :
 - `docs/SIMPLEX-INTEGRATION.md`
 - `docs/GPT6-HANDOFF.md`
 - `docs/ROADMAP.md`
+- `docs/PORTABLE-BACKUP-2026-12-14.md`
 
 ## Telegram
 
@@ -90,6 +92,7 @@ python3 -m unittest discover -s tests -v
 - destruction locale des clés avant toute opération réseau du panic ;
 - aucun secret/keystore/token dans Git ;
 - `PRODUCTION_CRYPTO_READY=false` tant que l'audit et les tests physiques ne sont pas terminés ;
+- `PORTABLE_BACKGROUND_READY=false` tant que le nouveau pipeline et la restauration indépendante ne sont pas audités et testés sur appareils physiques ;
 - `SMS_REMOTE_PANIC_READY=false` tant que le canal dédié n'est pas audité.
 
 ## Licence
