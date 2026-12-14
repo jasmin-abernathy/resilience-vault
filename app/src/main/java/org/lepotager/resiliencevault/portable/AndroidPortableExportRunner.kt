@@ -20,6 +20,7 @@ import org.lepotager.resiliencevault.panic.VaultAccessLeaseManagers
 import org.lepotager.resiliencevault.panic.VaultAccessOperation
 import org.lepotager.resiliencevault.panic.VaultLeaseExecution
 import org.lepotager.resiliencevault.settings.VaultSettings
+import org.lepotager.resiliencevault.settings.VaultSettingsSnapshot
 
 internal enum class PortableRunResult { NOT_DUE, BLOCKED, COPIED }
 
@@ -51,8 +52,7 @@ internal class AndroidPortableExportRunner private constructor(private val app: 
                     val resolver = app.contentResolver
                     val settings = VaultSettings(app)
                     val source = settings.snapshot.first()
-                    val sourceAuthorities = (listOfNotNull(source.signalTreeUri, source.genericTreeUri) + source.individualDocumentUris)
-                        .map { checkNotNull(it.authority) }.toSet()
+                    val sourceAuthorities = source.portableSourceUris().map { checkNotNull(it.authority) }.toSet()
                     require(sourceAuthorities.isNotEmpty() && destination.authority !in sourceAuthorities)
                     val keyBytes = checkNotNull(resolver.openInputStream(publicKeyDocument)).use {
                         readBounded(it, PortableRecoveryArchive.MAX_KEYSET_BYTES)
@@ -141,19 +141,20 @@ internal class AndroidPortableExportRunner private constructor(private val app: 
                 val source = settings.snapshot.first()
                 val enrollment = config.read() ?: return@withContext PortableRunResult.BLOCKED
                 if (!enrollment.armed) return@withContext PortableRunResult.BLOCKED
-                if (source.signalTreeUri == null && source.genericTreeUri == null && source.individualDocumentUris.isEmpty())
+                if (source.portableSourceUris().isEmpty())
                     return@withContext PortableRunResult.BLOCKED
                 val now = System.currentTimeMillis()
                 val last = enrollment.lastCopyUtcMs.takeIf { enrollment.lastSourceRevision == source.selectionRevision }
                 if (!manual && ExportSchedule.status(source.exportInterval, last, now) != ExportDueStatus.DUE)
                     return@withContext PortableRunResult.NOT_DUE
-                val authorities = (listOfNotNull(source.signalTreeUri, source.genericTreeUri) + source.individualDocumentUris).map {
+                val authorities = source.portableSourceUris().map {
                     checkNotNull(it.authority)
                 }.toSet()
                 val destination = SafRecoveryDestination(app, enrollment.destination, authorities)
                 val receipt = PortableExportTransaction(stageDirectory(app), SelectedExportFiles::sync)
                     .export(enrollment.recipient(), AndroidPortableSigner.existing(enrollment.signerFingerprint),
-                        SafExportSources(app.contentResolver).entries(source, includeSimplex = false), destination, now) {
+                        SafExportSources(app.contentResolver).entries(source, includeSimplex = source.simplexPortableEnabled),
+                        destination, now, allowSimplex = source.simplexPortableEnabled) {
                         val current = settings.snapshot.first()
                         check(ready() && current.selectionRevision == source.selectionRevision &&
                             (manual || current.exportInterval != ExportInterval.MANUAL) &&
@@ -169,3 +170,9 @@ internal class AndroidPortableExportRunner private constructor(private val app: 
         }
     }
 }
+
+
+// Explicit opt-in: a previously selected manual SimpleX URI is not silently enrolled.
+private fun VaultSettingsSnapshot.portableSourceUris() =
+    listOfNotNull(signalTreeUri, genericTreeUri, simplexExportUri.takeIf { simplexPortableEnabled }) +
+        individualDocumentUris

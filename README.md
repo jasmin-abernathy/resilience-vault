@@ -28,7 +28,7 @@ Cette base contient notamment :
 - contrat DELETE-only, provisioning et serveur local de référence SQLite ;
 - une frontière de synchronisation documentée, sans activation du coffre distant de production ;
 - CI Android + invariants de sécurité + tests du serveur de référence.
-- pipeline autonome portable (chiffrement à clé publique, reçu signé, planification Android, récupération indépendante et intégration au panic local), encore verrouillé ; SimpleX exclu de ce pipeline.
+- pipeline autonome portable (chiffrement à clé publique, reçu signé, planification Android, récupération indépendante et intégration au panic local), encore verrouillé ; inclusion explicite du ZIP SimpleX, sans acquisition des nouveaux messages.
 
 Le backend de production, la preuve d'effacement authentifiée, la récupération multi-appareil de bout en bout et les capacités sensibles restent volontairement verrouillés jusqu'aux audits et tests physiques prévus. L'app ne prétend donc pas encore fournir une sauvegarde de production ou un effacement d'urgence fiable.
 
@@ -51,6 +51,7 @@ Documentation :
 - `docs/GPT6-HANDOFF.md`
 - `docs/ROADMAP.md`
 - `docs/PORTABLE-BACKUP-2026-12-14.md`
+- `docs/SIMPLEX-PORTABLE-HANDOFF-2026-12-14.md`
 
 ## Telegram
 

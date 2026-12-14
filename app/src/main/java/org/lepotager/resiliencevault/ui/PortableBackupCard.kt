@@ -155,7 +155,7 @@ internal fun PortableBackupCard(interval: ExportInterval?, securityRefreshToken:
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Sauvegarde externe autonome", style = MaterialTheme.typography.titleMedium)
             Text("Le téléphone chiffre avec la clé publique de l’appareil de récupération. " +
-                "Il ne possède jamais sa clé privée. Signal : sauvegardes locales déjà créées ; dossiers et fichiers choisis.")
+                "Il ne possède jamais sa clé privée. Signal et SimpleX : sauvegardes natives déjà créées ; dossiers et fichiers choisis.")
             Text("Choisis un espace de récupération distinct du fournisseur des sources. " +
                 "Une lecture de retour du fichier ne garantit pas la réplication du cloud.")
             if (!gate) Text("Fonction prête pour recette mais verrouillée : audit et tests physiques nécessaires.")

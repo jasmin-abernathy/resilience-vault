@@ -33,7 +33,7 @@ internal interface PortableReceiptSigner {
 internal class PortableExportTransaction(private val directory: File, private val syncDirectory: (File) -> Unit) {
     suspend fun export(recipient: PortableRecoveryArchive.Recipient, signer: PortableReceiptSigner,
                        sources: Sequence<SelectedExportEntry>, destination: NewRecoveryDestination,
-                       nowUtcMs: Long, checkStillAuthorized: suspend () -> Unit = {}): PortableReceipt {
+                       nowUtcMs: Long, allowSimplex: Boolean = false, checkStillAuthorized: suspend () -> Unit = {}): PortableReceipt {
         require(nowUtcMs > 0)
         if (!directory.exists()) {
             check(directory.mkdir())
@@ -53,7 +53,7 @@ internal class PortableExportTransaction(private val directory: File, private va
         try {
             val encoded = FileOutputStream(stage).use { out ->
                 PortableRecoveryArchive.encrypt(recipient, sources.map {
-                    require(it.source != ExportSource.SIMPLEX) // postponed explicitly
+                    require(allowSimplex || it.source != ExportSource.SIMPLEX)
                     it
                 }, out, id).also { out.fd.sync() }
             }
