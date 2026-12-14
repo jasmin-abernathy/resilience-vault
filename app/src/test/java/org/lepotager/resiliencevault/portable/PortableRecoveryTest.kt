@@ -130,7 +130,7 @@ class PortableRecoveryTest {
         }
     }
 
-    @Test fun simplexAndRevokedAuthorizationRemainOutsidePublication() = runTest {
+    @Test fun unapprovedSimplexAndRevokedAuthorizationRemainOutsidePublication() = runTest {
         PortableRecoveryArchive.generateRecoveryKit().use { kit ->
             val destination = Destination()
             val recipient = PortableRecoveryArchive.Recipient.parse(kit.publicKey, kit.fingerprint)
@@ -142,4 +142,30 @@ class PortableRecoveryTest {
             assertTrue(destination.files.isEmpty())
         }
     }
+    @Test fun explicitlySelectedSimplexZipSurvivesIndependentRestoreByteForByte() = runTest {
+        val clearZip = ByteArrayOutputStream().also { bytes ->
+            java.util.zip.ZipOutputStream(bytes).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("fixture"))
+                zip.write("fixture not a real database".toByteArray())
+                zip.closeEntry()
+            }
+        }.toByteArray()
+        PortableRecoveryArchive.generateRecoveryKit().use { kit ->
+            val signer = Signer()
+            val destination = Destination()
+            val source = SelectedExportEntry(ExportSource.SIMPLEX, "simplex-chat.zip", clearZip.size.toLong(),
+                { org.lepotager.resiliencevault.connectors.simplex.openCheckedSimplexZip(
+                    "simplex-chat.zip", clearZip.size.toLong(), clearZip.inputStream()) }, { true })
+            val receipt = PortableExportTransaction(temp.newFolder("simplex-stage")) {}.export(
+                PortableRecoveryArchive.Recipient.parse(kit.publicKey, kit.fingerprint), signer,
+                sequenceOf(source), destination, 100L, allowSimplex = true)
+            val restored = PortableRestore(temp.newFolder("simplex-recovery")) {}.restore(
+                PortableRecoveryArchive.RecoveryKey.parse(kit.privateKey, kit.fingerprint),
+                destination.files.getValue("rv-${receipt.snapshotId}.rvr"), signer.publicKey,
+                signer.fingerprint, receipt.snapshotId,
+                { destination.files.getValue("rv-${receipt.snapshotId}.rvp").inputStream() })
+            assertArrayEquals(clearZip, File(restored, "simplex/simplex-chat.zip").readBytes())
+        }
+    }
+
 }

@@ -3,6 +3,8 @@
 Statut : **connecteur d'export manuel implémenté ; sauvegarde distante et effacement de SimpleX NON activés**.
 Ce document n'est pas une promesse de sécurité en production.
 
+> Reprise du 14 décembre : intégration du ZIP au pipeline portable, toujours verrouillée. Voir `SIMPLEX-PORTABLE-HANDOFF-2026-12-14.md`.
+
 ## Ce que RV peut faire aujourd'hui
 
 1. Dans SimpleX : Réglages > « Phrase secrète et export de la base ».

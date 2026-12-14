@@ -104,7 +104,7 @@ fun ResilienceVaultApp(settings: VaultSettings) {
     var simplexStatus by remember { mutableStateOf<ConnectorStatus?>(null) }
     var simplexSelectionError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(snapshot?.simplexExportUri) {
+    LaunchedEffect(snapshot?.simplexExportUri, snapshot?.simplexSelectedUtcMs) {
         simplexStatus = simplexConnector.status()
     }
     val simplexPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -116,7 +116,8 @@ fun ResilienceVaultApp(settings: VaultSettings) {
                     val old = snapshot?.simplexExportUri
                     settings.setSimplexExportUri(uri)
                     simplexSelectionError = null
-                    if (old != null && old != uri) {
+                    if (old != null && old != uri && old !in (snapshot?.individualDocumentUris ?: emptySet()) &&
+                        old != snapshot?.signalTreeUri && old != snapshot?.genericTreeUri) {
                         try {
                             PersistedDocumentAccess.releaseReadAccess(context.contentResolver, old)
                         } catch (_: SecurityException) {
@@ -181,25 +182,47 @@ fun ResilienceVaultApp(settings: VaultSettings) {
                     )
                     Text(simplexStatus?.detail ?: "Vérification du fichier sélectionné…")
                     Text(
-                        "La sauvegarde distante et la suppression automatique de SimpleX " +
-                            "ne sont pas disponibles dans ce build.",
+                        "Le coffre peut inclure le ZIP sélectionné, mais ne lit pas les nouveaux messages de SimpleX. " +
+                            "La suppression de sa base reste une action dans SimpleX.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedButton(onClick = { simplexPicker.launch(arrayOf("*/*")) }) {
                         Text("Choisir un export SimpleX (.zip)")
                     }
                     if (snapshot?.simplexExportUri != null) {
+                        snapshot?.simplexSelectedUtcMs?.let { Text("Sélection du ZIP : " +
+                            DateFormat.getDateTimeInstance().format(Date(it)) + " (pas la date des derniers messages).") }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Inclure ce ZIP dans les exports réguliers", Modifier.weight(1f))
+                            Switch(checked = snapshot?.simplexPortableEnabled == true, onCheckedChange = { enabled ->
+                                scope.launch {
+                                    try {
+                                        SourceSelectionGuard.run(context) { settings.setSimplexPortableEnabled(enabled) }
+                                        simplexSelectionError = null
+                                    } catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (_: Exception) { simplexSelectionError = "Inclusion non confirmée." }
+                                }
+                            }, enabled = simplexStatus?.health == org.lepotager.resiliencevault.connectors.ConnectorHealth.READY ||
+                                snapshot?.simplexPortableEnabled == true)
+                        }
+                        Text("Refais l’export depuis SimpleX pour sauvegarder les nouveaux messages, puis sélectionne le nouveau ZIP.")
                         OutlinedButton(onClick = {
                             scope.launch {
+                                try {
+                                SourceSelectionGuard.run(context) {
                                 val old = snapshot?.simplexExportUri
                                 settings.setSimplexExportUri(null)
-                                if (old != null) {
+                                if (old != null && old !in (snapshot?.individualDocumentUris ?: emptySet()) &&
+                                    old != snapshot?.signalTreeUri && old != snapshot?.genericTreeUri) {
                                     try {
                                         PersistedDocumentAccess.releaseReadAccess(context.contentResolver, old)
                                     } catch (_: SecurityException) {
                                         // The grant has already been revoked.
                                     }
                                 }
+                                }
+                                } catch (cancelled: CancellationException) { throw cancelled }
+                                catch (_: Exception) { simplexSelectionError = "Retrait non confirmé." }
                             }
                         }) { Text("Oublier l’export sélectionné (sans effacer le fichier)") }
                     }

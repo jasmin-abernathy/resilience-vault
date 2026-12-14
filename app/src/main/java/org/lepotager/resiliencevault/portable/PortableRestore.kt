@@ -67,9 +67,10 @@ internal class PortableRestore(private val parent: File, private val syncDirecto
                     require(!entry.isDirectory && paths.size < receipt.entries && paths.add(entry.name))
                     val segments = entry.name.split('/')
                     require(entry.name.length in 1..1100 && segments.size >= 2 &&
-                        segments.first() in setOf("signal", "documents", "files") &&
+                        segments.first() in setOf("signal", "documents", "files", "simplex") &&
                         segments.all { it.isNotEmpty() && it != "." && it != ".." &&
                             '\\' !in it && ':' !in it && it.none(Char::isISOControl) })
+                    if (segments.first() == "simplex") require(segments.size == 2 && segments.last().endsWith(".zip", ignoreCase = true))
                     var folder = directory
                     for (segment in segments.dropLast(1)) {
                         folder = File(folder, segment)

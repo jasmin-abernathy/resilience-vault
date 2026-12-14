@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import org.lepotager.resiliencevault.connectors.simplex.openCheckedSimplexZip
 import org.lepotager.resiliencevault.settings.VaultSettingsSnapshot
 import org.lepotager.resiliencevault.storage.PersistedDocumentAccess
 import org.lepotager.resiliencevault.storage.PersistedTreeAccess
@@ -30,7 +31,9 @@ internal class SafExportSources(private val resolver: ContentResolver) {
             check(PersistedDocumentAccess.hasReadAccess(resolver, uri))
             val info = metadata(uri)
             require(info.mime != Document.MIME_TYPE_DIR && info.name.endsWith(".zip", ignoreCase = true))
-            yield(entry(ExportSource.SIMPLEX, segment(info.name), uri, info))
+            yield(SelectedExportEntry(ExportSource.SIMPLEX, segment(info.name), info.size,
+                { openCheckedSimplexZip(info.name, info.size, checkNotNull(resolver.openInputStream(uri))) },
+                { PersistedDocumentAccess.hasReadAccess(resolver, uri) && metadata(uri) == info }))
         }
     }
 

@@ -4,6 +4,8 @@
 PORTABLE_BACKGROUND_READY restent fausses. Aucun changement du fork SimpleX,
 aucun accès à sa base, et aucun export SimpleX dans ce pipeline autonome.
 
+> Suite du même jour : le raccordement explicite du ZIP SimpleX est décrit dans `SIMPLEX-PORTABLE-HANDOFF-2026-12-14.md` ; ce document décrit le lot #37 avant cette reprise.
+
 ## Parcours
 
 1. Initialiser un second appareil indépendant et lui attribuer explicitement le rôle de

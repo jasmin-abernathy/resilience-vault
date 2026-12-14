@@ -23,13 +23,17 @@ data class VaultSettingsSnapshot(
     val exportInterval: ExportInterval = ExportInterval.MANUAL,
     val localExportCommitUtcMs: Long? = null,
     val selectionRevision: Long = 0,
-    val individualDocumentUris: Set<Uri> = emptySet()
+    val individualDocumentUris: Set<Uri> = emptySet(),
+    val simplexPortableEnabled: Boolean = false,
+    val simplexSelectedUtcMs: Long? = null
 )
 
 class VaultSettings(private val context: Context) {
     private object Keys {
         val signalTree = stringPreferencesKey("signal_tree_uri")
         val simplexExport = stringPreferencesKey("simplex_export_uri")
+        val simplexPortableEnabled = booleanPreferencesKey("simplex_portable_enabled")
+        val simplexSelectedUtcMs = longPreferencesKey("simplex_selected_utc_ms")
         val genericTree = stringPreferencesKey("generic_tree_uri")
         val telegramEnabled = booleanPreferencesKey("telegram_enabled")
         val exportInterval = stringPreferencesKey("export_interval")
@@ -47,13 +51,29 @@ class VaultSettings(private val context: Context) {
             exportInterval = ExportInterval.parse(prefs[Keys.exportInterval]),
             localExportCommitUtcMs = prefs[Keys.lastLocalCommit],
             selectionRevision = prefs[Keys.selectionRevision] ?: 0L,
-            individualDocumentUris = (prefs[Keys.individualDocuments] ?: emptySet()).map(Uri::parse).toSet()
+            individualDocumentUris = (prefs[Keys.individualDocuments] ?: emptySet()).map(Uri::parse).toSet(),
+            simplexPortableEnabled = prefs[Keys.simplexPortableEnabled] == true,
+            simplexSelectedUtcMs = prefs[Keys.simplexSelectedUtcMs]
         )
     }
 
     suspend fun setSimplexExportUri(uri: Uri?) = context.vaultDataStore.edit {
-        if (it.uriOrNull(Keys.simplexExport) != uri) {
-            it.putOrRemove(Keys.simplexExport, uri)
+        require(uri == null || uri.scheme == "content")
+        // Re-selecting the same URI may mean SimpleX replaced its contents.
+        it.putOrRemove(Keys.simplexExport, uri)
+        if (uri == null) {
+            it.remove(Keys.simplexPortableEnabled)
+            it.remove(Keys.simplexSelectedUtcMs)
+        } else {
+            it[Keys.simplexSelectedUtcMs] = System.currentTimeMillis()
+        }
+        invalidateLocalCommit(it)
+    }
+
+    suspend fun setSimplexPortableEnabled(enabled: Boolean) = context.vaultDataStore.edit {
+        require(!enabled || it.uriOrNull(Keys.simplexExport) != null)
+        if ((it[Keys.simplexPortableEnabled] == true) != enabled) {
+            it[Keys.simplexPortableEnabled] = enabled
             invalidateLocalCommit(it)
         }
     }
@@ -84,6 +104,8 @@ class VaultSettings(private val context: Context) {
     internal suspend fun forgetExportSelections() = context.vaultDataStore.edit {
         it.remove(Keys.signalTree)
         it.remove(Keys.simplexExport)
+        it.remove(Keys.simplexPortableEnabled)
+        it.remove(Keys.simplexSelectedUtcMs)
         it.remove(Keys.genericTree)
         it.remove(Keys.individualDocuments)
         it.remove(Keys.exportInterval)
