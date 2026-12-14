@@ -8,7 +8,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 internal enum class ExportSource(val namespace: String) {
-    SIGNAL("signal"), SIMPLEX("simplex"), GENERIC("documents")
+    SIGNAL("signal"), SIMPLEX("simplex"), GENERIC("documents"), INDIVIDUAL("files")
 }
 
 /** Openers must be scoped to explicitly granted sources, never arbitrary file paths. */
