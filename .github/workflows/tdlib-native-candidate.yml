@@ -78,7 +78,13 @@ jobs:
           set -euo pipefail
           cd td-src/example/android
           bash ./build-tdlib.sh "$ANDROID_HOME" "$NDK_VERSION" "$RUNNER_TEMP/openssl-install" 'c++_static' 'JSONJava' '26' "$ABI"
-          test -s "tdlib/libs/$ABI/libtdjni.so"
+          # JSONJava uses the tdjni CMake target but exports libtdjsonjava.so,
+          # which JsonClient loads by that exact name. Do not rename it.
+          if ! test -s "tdlib/libs/$ABI/libtdjsonjava.so"; then
+            ls -l "tdlib/libs/$ABI"
+            echo "The official JSONJava library is missing" >&2
+            exit 1
+          fi
           test -s tdlib/java/org/drinkless/tdlib/JsonClient.java
       - name: Verify native ABI and 16 KiB alignment; record provenance
         shell: bash
@@ -86,9 +92,21 @@ jobs:
           set -euo pipefail
           candidate="$RUNNER_TEMP/tdlib-candidate"
           mkdir -p "$candidate"
-          lib="td-src/example/android/tdlib/libs/$ABI/libtdjni.so"
+          lib="td-src/example/android/tdlib/libs/$ABI/libtdjsonjava.so"
           llvm="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
           "$llvm/llvm-readelf" -h -lW "$lib" > "$candidate/ELF.txt"
+          "$llvm/llvm-readelf" --dyn-syms -W "$lib" > "$candidate/JNI-symbols.txt"
+          "$llvm/llvm-readelf" -dW "$lib" > "$candidate/DYNAMIC.txt"
+          # TDLib uses RegisterNatives from JNI_OnLoad, not per-method ELF symbols.
+          grep -E 'JNI_OnLoad$' "$candidate/JNI-symbols.txt"
+          for method in createClientId send receive execute setLogMessageHandler; do
+            grep -Fq "register_method(client_class, \"${method}\"" td-src/example/java/td_jni.cpp
+          done
+          # OpenSSL and C++ runtime were statically linked; no missing private shared libraries.
+          if grep -E 'NEEDED.*(libcrypto|libssl|libc\+\+_shared)' "$candidate/DYNAMIC.txt"; then
+            echo "Unexpected dynamic dependency" >&2
+            exit 1
+          fi
           case "$ABI" in
             arm64-v8a) grep -E 'Machine:.*AArch64' "$candidate/ELF.txt" ;;
             armeabi-v7a) grep -E 'Machine:.*ARM' "$candidate/ELF.txt" ;;
@@ -103,11 +121,14 @@ jobs:
           fi
           cp "$lib" "$candidate/"
           cp td-src/example/android/tdlib/java/org/drinkless/tdlib/JsonClient.java "$candidate/"
+          # Prove the copied Java API compiles, without loading JNI on the Linux host.
+          mkdir "$RUNNER_TEMP/tdlib-java-classes"
+          javac -d "$RUNNER_TEMP/tdlib-java-classes" "$candidate/JsonClient.java"
           cp td-src/LICENSE_1_0.txt "$candidate/TDLib-LICENSE.txt"
           cp openssl-src/LICENSE.txt "$candidate/OpenSSL-LICENSE.txt"
           printf 'TDLib v1.8.71 %s\nOpenSSL 3.5.10 %s\nNDK %s\nABI %s\nAndroid API 26\nBUILD CANDIDATE ONLY - NO APP INTEGRATION OR CREDENTIALS\n' \
             "$TD_SHA" "$OPENSSL_SHA" "$NDK_VERSION" "$ABI" > "$candidate/PROVENANCE.txt"
-          (cd "$candidate" && sha256sum libtdjni.so JsonClient.java > SHA256SUMS)
+          (cd "$candidate" && sha256sum libtdjsonjava.so JsonClient.java > SHA256SUMS)
       - uses: actions/upload-artifact@v7
         with:
           name: tdlib-candidate-${{ matrix.abi }}

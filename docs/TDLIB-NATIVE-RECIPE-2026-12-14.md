@@ -35,3 +35,14 @@ doit être un staging chiffré transactionnel et ne publier qu'une fois la trave
 Le modèle d'autorisation n'ouvre l'historique qu'à l'état READY ; tout état inconnu bloque.
 Ces tests n'ouvrent aucun compte et ne constituent pas encore le raccordement effectif JNI,
 l'UI de sélection, l'export des médias ni un instantané atomique.
+
+
+## Correction de la recette native (14 décembre)
+La première exécution a compilé et lié les trois ABI (614 étapes chacune), puis
+a été rejetée parce que la recette cherchait `libtdjni.so`. Le binding officiel
+JSONJava charge `tdjsonjava`, donc le fichier produit est `libtdjsonjava.so`.
+Le nom d'origine est conservé, les symboles JNI et l'absence des dépendances
+dynamiques OpenSSL/libc++ sont contrôlés, le binding Java est compilé et les
+tests ELF/provenance restent obligatoires. L'ancienne recette Kotlin utilisait
+le test panic partagé ; les corrections de la branche de base sont intégrées.
+Aucun gate, compte, binaire dans l'APK ni fonctionnalité de production activée.

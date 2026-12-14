@@ -45,4 +45,45 @@ if [[ "$booted" != true ]]; then
 fi
 [[ "$("$ADB" -s "$ANDROID_SERIAL" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
 "$ADB" -s "$ANDROID_SERIAL" shell input keyevent 82
-./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
+REPORTS="$RUNNER_TEMP/rv-test-reports"
+mkdir -p "$REPORTS"
+capture_reports() {
+  local destination="$REPORTS/$1"
+  mkdir -p "$destination"
+  if [[ -d app/build/outputs/androidTest-results/connected ]]; then
+    cp -a app/build/outputs/androidTest-results/connected "$destination/xml"
+  fi
+  if [[ -d app/build/reports/androidTests/connected ]]; then
+    cp -a app/build/reports/androidTests/connected "$destination/html"
+  fi
+}
+if ! ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest; then
+  capture_reports insecure
+  exit 1
+fi
+capture_reports insecure
+
+# Second pass exercises the otherwise skipped secure-lock test; this PIN is
+# fixture-only, on our newly created hosted emulator, never a physical device.
+"$ADB" -s "$ANDROID_SERIAL" shell locksettings set-pin 123456
+"$ADB" -s "$ANDROID_SERIAL" shell input keyevent 82
+if ! ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest \
+  '-Pandroid.testInstrumentationRunnerArguments.class=org.lepotager.resiliencevault.crypto.AndroidVaultKekInstrumentedTest#secureDeviceCreatesNonExportableKekAndDeletionIsFinal'; then
+  capture_reports secure
+  exit 1
+fi
+capture_reports secure
+python3 - "$REPORTS/secure/xml" <<'PYTEST'
+import pathlib, sys, xml.etree.ElementTree as ET
+
+name = "secureDeviceCreatesNonExportableKekAndDeletionIsFinal"
+tests = [
+    t for p in pathlib.Path(sys.argv[1]).rglob("TEST-*.xml")
+    for t in ET.parse(p).getroot().iter("testcase")
+    if t.get("name") == name
+    and t.get("classname", "").endswith(".AndroidVaultKekInstrumentedTest")
+]
+if not tests or any(t.find(tag) is not None for t in tests for tag in ("skipped", "failure", "error")):
+    raise SystemExit("The secure-lock KEK test did not execute successfully")
+print("Secure-lock KEK test executed successfully.")
+PYTEST
