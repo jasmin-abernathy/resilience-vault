@@ -1,11 +1,14 @@
 package org.lepotager.resiliencevault.panic
 
 import android.content.Context
+import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
+import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,17 +16,19 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AtomicFilePanicStateStoreInstrumentedTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val path: File
-        get() = File(context.noBackupFilesDir, "security/remote-panic-state.bin")
 
     @Test
     fun localPanicPersistsBeforeCorruptionLatchesStoreClosed() = runBlocking {
-        cleanup()
-        path.parentFile!!.mkdirs()
-        path.writeBytes(PanicStateCodec.encode(PanicPersistentState.initial()))
-
-        val store = AtomicFilePanicStateStore.create(context)
+        // Keep the real application's singleton and its failure latch entirely untouched.
+        val root = Files.createTempDirectory(context.noBackupFilesDir.toPath(), "panic-store-ci-").toFile()
+        val isolated = object : ContextWrapper(context) {
+            override fun getNoBackupFilesDir(): File = root
+        }
+        val path = File(isolated.noBackupFilesDir, "security/remote-panic-state.bin")
         try {
+            val store = AtomicFilePanicStateStore.create(isolated)
+            assertSame(store, AtomicFilePanicStateStore.create(isolated))
+            assertEquals(PanicInitializationResult.Created, store.initializeFresh())
             val initial = store.read()
             assertTrue(initial is PanicStoreReadResult.Ready)
             assertEquals(
@@ -62,14 +67,15 @@ class AtomicFilePanicStateStoreInstrumentedTest {
                 PanicStoreFailure.CORRUPT,
                 (retry as AdmissionResult.StorageUnavailable).failure
             )
-        } finally {
-            cleanup()
-        }
-    }
 
-    private fun cleanup() {
-        path.delete()
-        File(path.path + ".new").delete()
-        File(path.path + ".bak").delete()
+            // Even restored valid bytes cannot silently reopen this failed instance.
+            path.writeBytes(PanicStateCodec.encode(PanicPersistentState.initial()))
+            assertEquals(
+                PanicStoreFailure.CORRUPT,
+                (store.read() as PanicStoreReadResult.Unavailable).failure
+            )
+        } finally {
+            check(root.deleteRecursively())
+        }
     }
 }

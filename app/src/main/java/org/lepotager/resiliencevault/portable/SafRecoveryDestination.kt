@@ -41,6 +41,21 @@ internal class SafRecoveryDestination(private val context: Context, private val 
         }
     }
 
+    /** A separately requested, read-only inventory of the chosen destination; no archive
+     * content is opened by the reviewer and other filenames are not used.
+     */
+    fun inventoryForReview(): List<PortableInventoryDocument> {
+        checkGrant()
+        return children().map { (id, name) ->
+            PortableInventoryDocument(name) {
+                checkGrant()
+                val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                check(uri.authority == authority && DocumentsContract.getDocumentId(uri) == id)
+                checkNotNull(resolver.openInputStream(uri))
+            }
+        }
+    }
+
     private fun children(): Map<String, String> {
         val query = DocumentsContract.buildChildDocumentsUriUsingTree(tree, rootId)
         val result = linkedMapOf<String, String>()

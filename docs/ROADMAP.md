@@ -120,3 +120,23 @@ ou effacement réel n'est activé dans ce build ; une date locale n'atteste jama
 - [ ] Activation production après validation uniquement.
 
 Voir `PORTABLE-BACKUP-2026-12-14.md`.
+
+## Liaison coopérative SimpleX (recette)
+- [x] Code demande de nouvel instantané depuis RV avec fork et chat arrêté, liaison Binder authentifiée.
+- [x] Code armement local temporaire et demande de réinitialisation d’urgence limitée au fork, après panic RV.
+- [ ] Coordination avec chat actif, réinitialisation conditionnée au reçu/restauration de la génération exacte.
+- [ ] Audit et validation physique ; gates fermées.
+
+
+## Suivi des exports — complément du 14 décembre (recette)
+
+- [x] Statut durable de tentative : succès confirmé par relecture, échec, interruption/non-confirmation,
+  horloge incohérente ou absence de source ; ancienne sélection distinguée.
+- [x] Réconciliation de la planification sous lease, avec configuration fraîche.
+- [x] Tests unitaires du calcul d'échéance avec changement de sélection et recul d'horloge.
+- [ ] CI du SHA, tests instrumentés et recette sur deux téléphones. Le build debug de CI reste gated.
+
+- [x] Aperçu borné et non destructif de rétention : associer reçus signés à des noms de copie,
+  choix du nombre minimal de générations, signalement d'inventaire incertain. Ne pas
+  supprimer les archives indépendantes ; politique destructive et incrémental non implémentés.
+- [x] Verrou explicite TDLib et absence de faux succès de révocation lorsque le runtime manque.

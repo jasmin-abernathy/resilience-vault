@@ -74,3 +74,30 @@ exportatrice qui voudrait détenir le rôle privé de récupération.
 
 Références : https://developer.android.com/reference/android/app/job/JobInfo.Builder ;
 https://developers.google.com/tink/hybrid ; https://developer.android.com/training/data-storage/shared/documents-files .
+
+
+## Suivi des tentatives (reprise du 14 décembre)
+
+La date du dernier reçu relu n'est plus le seul indicateur. Avant toute tentative due ou
+manuelle, le runner journalise un état non confirmé, lié à la révision de sélection. Les
+échecs, l'absence de source et l'horloge incohérente sont affichés séparément. Une interruption
+de processus laisse une tentative non confirmée sans effacer la dernière copie confirmée.
+Le succès est enregistré atomiquement avec son reçu et uniquement si la sélection et
+la configuration sont encore valides. La carte observe les modifications du DataStore
+(y compris les jobs en arrière-plan) et signale une copie d'une ancienne sélection.
+Un changement de sélection ne contourne pas le contrôle de recul de l'horloge.
+La planification est réconciliée avec la configuration fraîche sous le lease EXPORT,
+et non avec une vue UI périmée. Aucune nouvelle permission, aucun effacement externe
+et aucune gate activée ; le journal est effacé avec la configuration lors du panic local.
+
+## Aperçu de rétention
+
+Un contrôle explicite de la destination, sous le lease EXPORT, associe noms RVP/RVR exacts
+et reçus signés par le signataire épinglé, au destinataire configuré. Maximum 1 000 paires ;
+les fichiers étrangers sont ignorés. L'utilisateur choisit un minimum de copies récentes
+(2–100, défaut 7). Les ex æquo sont conservés dans l'aperçu. S'il manque le dernier identifiant
+confirmé localement, si un reçu est invalide, une paire ambiguë/incomplète ou un reçu plus
+récent est présent, aucune recommandation n'est calculée. L'inventaire n'ouvre pas les
+archives elles-mêmes : il ne prouve ni l'intégrité des octets, ni la restauration, ni la
+fraîcheur externe. Aucun droit DELETE ni suppression automatique n'est ajouté. La destruction
+du coffre ne doit jamais détruire les sauvegardes indépendantes.

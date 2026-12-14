@@ -4,6 +4,10 @@
     <!-- Only for the persisted, opt-in, non-exact export JobScheduler job. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Granted only by the same-signed cooperating SimpleX fork. -->
+    <uses-permission android:name="org.lepotager.resiliencevault.permission.SIMPLEX_COOP" />
+    <queries><package android:name="chat.simplex.app" /></queries>
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

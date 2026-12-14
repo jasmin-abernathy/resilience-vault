@@ -15,7 +15,7 @@ class TelegramConnector(
             return ConnectorStatus("telegram-tdlib", "Telegram", ConnectorHealth.NEEDS_CONFIGURATION,
                 "TELEGRAM_API_ID et TELEGRAM_API_HASH ne sont pas configurés.")
         }
-        if (!bridge.isNativeRuntimeAvailable) {
+        if (!BuildConfig.TELEGRAM_NATIVE_READY || !bridge.isNativeRuntimeAvailable) {
             return ConnectorStatus("telegram-tdlib", "Telegram", ConnectorHealth.UNAVAILABLE,
                 "Configuration présente ; le module TDLib/JNI reste à intégrer.")
         }
