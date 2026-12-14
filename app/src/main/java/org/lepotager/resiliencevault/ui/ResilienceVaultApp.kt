@@ -42,6 +42,10 @@ import org.lepotager.resiliencevault.export.ExportDueStatus
 import org.lepotager.resiliencevault.panic.AndroidLocalPanicAction
 import org.lepotager.resiliencevault.panic.LocalPanicStatus
 import org.lepotager.resiliencevault.connectors.simplex.SimplexExportConnector
+import org.lepotager.resiliencevault.connectors.simplex.SimplexCooperativeClient
+import org.lepotager.resiliencevault.connectors.simplex.SimplexEraseDispatch
+import org.lepotager.resiliencevault.connectors.simplex.readEraseDispatch
+import kotlinx.coroutines.flow.first
 import org.lepotager.resiliencevault.crypto.AndroidFirstInstallSecurityCeremony
 import org.lepotager.resiliencevault.crypto.AndroidInstallationSecurityMutationCoordinator
 import org.lepotager.resiliencevault.crypto.FirstInstallSecurityStatus
@@ -175,17 +179,47 @@ fun ResilienceVaultApp(settings: VaultSettings) {
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("SimpleX Chat — export manuel", style = MaterialTheme.typography.titleMedium)
+                    Text("SimpleX Chat", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Dans SimpleX : Réglages > Phrase secrète et export de la base. " +
                             "Arrête le chat, définis et conserve ta phrase secrète, puis exporte le ZIP."
                     )
                     Text(simplexStatus?.detail ?: "Vérification du fichier sélectionné…")
                     Text(
-                        "Le coffre peut inclure le ZIP sélectionné, mais ne lit pas les nouveaux messages de SimpleX. " +
-                            "La suppression de sa base reste une action dans SimpleX.",
+                        "Le coffre peut inclure le ZIP sélectionné ou demander un instantané au fork. " +
+                            "Il ne lit pas directement la base SimpleX.",
                         style = MaterialTheme.typography.bodySmall
                     )
+                    Text("Une nouvelle archive peut être demandée au fork pendant les exports programmés, " +
+                        "lorsque le chat a été explicitement arrêté. Aucun ancien ZIP utilisé en secours.")
+                    OutlinedButton(onClick = {
+                        try { SimplexCooperativeClient(context).openSettings(); simplexSelectionError = null }
+                        catch (_: Exception) { simplexSelectionError = "Fork compatible et même signature requis." }
+                    }, enabled = SimplexCooperativeClient.exportReady()) { Text("Autoriser dans SimpleX") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Demander un nouvel export au fork", Modifier.weight(1f))
+                        Switch(checked = snapshot?.simplexDirectEnabled == true, enabled = SimplexCooperativeClient.exportReady(),
+                            onCheckedChange = { enabled ->
+                                scope.launch {
+                                    try { SourceSelectionGuard.run(context) { settings.setSimplexDirectEnabled(enabled) } }
+                                    catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (_: Exception) { simplexSelectionError = "Réglage non confirmé." }
+                                }
+                            })
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Inclure la réinitialisation d’urgence de SimpleX", Modifier.weight(1f))
+                        Switch(checked = snapshot?.simplexEmergencyEraseEnabled == true,
+                            enabled = SimplexCooperativeClient.eraseReady(), onCheckedChange = { enabled ->
+                                scope.launch {
+                                    try { SourceSelectionGuard.run(context) { settings.setSimplexEmergencyEraseEnabled(enabled) } }
+                                    catch (cancelled: CancellationException) { throw cancelled }
+                                    catch (_: Exception) { simplexSelectionError = "Autorisation non confirmée." }
+                                }
+                            })
+                    }
+                    Text("Réinitialisation complète du fork : messages, médias, identité et préférences locaux. " +
+                        "Doit être armée séparément dans SimpleX (10 min). Les derniers messages non sauvegardés peuvent être perdus.")
                     OutlinedButton(onClick = { simplexPicker.launch(arrayOf("*/*")) }) {
                         Text("Choisir un export SimpleX (.zip)")
                     }
@@ -300,8 +334,8 @@ private fun ExportPlanCard(interval: ExportInterval?, lastLocalCommit: Long?, on
             }
             Text("La clé du coffre local exige une authentification Android à chaque ouverture. " +
                 "La sauvegarde portable utilise une configuration distincte, verrouillée jusqu’à validation.")
-            Text("Signal et les dossiers : fichiers autorisés. SimpleX : dernier ZIP fourni, " +
-                "pas les nouveaux messages de l’application. Telegram reste indisponible.")
+            Text("Signal et les dossiers : fichiers autorisés. SimpleX : ZIP manuel ou demande " +
+                "d’une nouvelle archive au fork (chat arrêté, liaison verrouillée). Telegram reste indisponible.")
             if (interval != null) {
                 Text(when (ExportSchedule.status(interval, lastLocalCommit, System.currentTimeMillis())) {
                     ExportDueStatus.MANUAL -> "Export manuel uniquement."
@@ -324,6 +358,7 @@ private fun LocalPanicCard(onSecurityChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<LocalPanicStatus?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var simplexDispatch by remember { mutableStateOf(readEraseDispatch(context)) }
     LaunchedEffect(action) {
         status = action.resume()
     }
@@ -331,7 +366,8 @@ private fun LocalPanicCard(onSecurityChanged: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Suppression locale", style = MaterialTheme.typography.titleMedium)
             Text("Rend les données du coffre inaccessibles en détruisant les clés locales. " +
-                "Les applications d’origine, leurs fichiers et la copie de récupération externe ne sont pas effacés.")
+                "Les fichiers source et la copie de récupération externe ne sont pas effacés. " +
+                "Le fork SimpleX peut être réinitialisé uniquement si explicitement autorisé et armé.")
             Text("Sans copie de récupération vérifiée, cette action peut rendre les données définitivement irrécupérables.")
             Text(when (status) {
                 null -> "Vérification de l’état…"
@@ -342,11 +378,25 @@ private fun LocalPanicCard(onSecurityChanged: () -> Unit) {
                 LocalPanicStatus.LOCAL_CLEANUP_COMPLETE -> "Clés et copies de cette application traitées. Aucune suppression distante attestée."
                 LocalPanicStatus.UNAVAILABLE -> "État de suppression indisponible : résultat non confirmé."
             })
+            if (simplexDispatch != SimplexEraseDispatch.NOT_REQUESTED) Text(when (simplexDispatch) {
+                SimplexEraseDispatch.REFUSED -> "SimpleX a refusé la demande ; aucune suppression attestée."
+                else -> "Demande SimpleX non confirmée. Vérifie le fork ; aucun nouvel effacement automatique."
+            })
             Button(onClick = {
                 busy = true
                 scope.launch {
                     try {
+                        val eraseSimplex = SimplexCooperativeClient.eraseReady() &&
+                            VaultSettings(context).snapshot.first().simplexEmergencyEraseEnabled
                         status = action.request()
+                        if (eraseSimplex && status in setOf(LocalPanicStatus.LOCAL_KEYS_DESTROYED,
+                                LocalPanicStatus.LOCAL_CLEANUP_COMPLETE)) {
+                            simplexDispatch = SimplexCooperativeClient(context).requestEmergencyEraseOnce()
+                        }
+                        onSecurityChanged()
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) {
+                        simplexDispatch = readEraseDispatch(context)
                         onSecurityChanged()
                     } finally { busy = false }
                 }

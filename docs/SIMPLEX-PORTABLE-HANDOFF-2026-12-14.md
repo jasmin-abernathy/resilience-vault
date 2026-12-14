@@ -1,5 +1,7 @@
 # SimpleX → sauvegarde portable RV (première intégration)
 
+Suite : voir `SIMPLEX-COOPERATIVE-BRIDGE-2026-12-14.md` pour la nouvelle liaison à gates fermées. Ce document décrit le lot précédent.
+
 Le développement reprend sur demande du 14 décembre. Le fork contient déjà
 l'action d'export strict vers RV, avec authentification du client, vérification
 du chiffrement de base, refus de l'archive partielle et nettoyage de la tentative.

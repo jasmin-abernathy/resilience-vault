@@ -120,3 +120,9 @@ ou effacement réel n'est activé dans ce build ; une date locale n'atteste jama
 - [ ] Activation production après validation uniquement.
 
 Voir `PORTABLE-BACKUP-2026-12-14.md`.
+
+## Liaison coopérative SimpleX (recette)
+- [x] Code demande de nouvel instantané depuis RV avec fork et chat arrêté, liaison Binder authentifiée.
+- [x] Code armement local temporaire et demande de réinitialisation d’urgence limitée au fork, après panic RV.
+- [ ] Coordination avec chat actif, réinitialisation conditionnée au reçu/restauration de la génération exacte.
+- [ ] Audit et validation physique ; gates fermées.

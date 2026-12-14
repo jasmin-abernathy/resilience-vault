@@ -25,7 +25,9 @@ data class VaultSettingsSnapshot(
     val selectionRevision: Long = 0,
     val individualDocumentUris: Set<Uri> = emptySet(),
     val simplexPortableEnabled: Boolean = false,
-    val simplexSelectedUtcMs: Long? = null
+    val simplexSelectedUtcMs: Long? = null,
+    val simplexDirectEnabled: Boolean = false,
+    val simplexEmergencyEraseEnabled: Boolean = false
 )
 
 class VaultSettings(private val context: Context) {
@@ -34,6 +36,8 @@ class VaultSettings(private val context: Context) {
         val simplexExport = stringPreferencesKey("simplex_export_uri")
         val simplexPortableEnabled = booleanPreferencesKey("simplex_portable_enabled")
         val simplexSelectedUtcMs = longPreferencesKey("simplex_selected_utc_ms")
+        val simplexDirectEnabled = booleanPreferencesKey("simplex_direct_enabled")
+        val simplexEmergencyEraseEnabled = booleanPreferencesKey("simplex_emergency_erase_enabled")
         val genericTree = stringPreferencesKey("generic_tree_uri")
         val telegramEnabled = booleanPreferencesKey("telegram_enabled")
         val exportInterval = stringPreferencesKey("export_interval")
@@ -53,7 +57,9 @@ class VaultSettings(private val context: Context) {
             selectionRevision = prefs[Keys.selectionRevision] ?: 0L,
             individualDocumentUris = (prefs[Keys.individualDocuments] ?: emptySet()).map(Uri::parse).toSet(),
             simplexPortableEnabled = prefs[Keys.simplexPortableEnabled] == true,
-            simplexSelectedUtcMs = prefs[Keys.simplexSelectedUtcMs]
+            simplexSelectedUtcMs = prefs[Keys.simplexSelectedUtcMs],
+            simplexDirectEnabled = prefs[Keys.simplexDirectEnabled] == true,
+            simplexEmergencyEraseEnabled = prefs[Keys.simplexEmergencyEraseEnabled] == true
         )
     }
 
@@ -76,6 +82,17 @@ class VaultSettings(private val context: Context) {
             it[Keys.simplexPortableEnabled] = enabled
             invalidateLocalCommit(it)
         }
+    }
+
+    suspend fun setSimplexDirectEnabled(enabled: Boolean) = context.vaultDataStore.edit {
+        if ((it[Keys.simplexDirectEnabled] == true) != enabled) {
+            it[Keys.simplexDirectEnabled] = enabled
+            invalidateLocalCommit(it)
+        }
+    }
+
+    suspend fun setSimplexEmergencyEraseEnabled(enabled: Boolean) = context.vaultDataStore.edit {
+        it[Keys.simplexEmergencyEraseEnabled] = enabled
     }
 
     suspend fun setSignalTree(uri: Uri?) = context.vaultDataStore.edit {
@@ -106,6 +123,8 @@ class VaultSettings(private val context: Context) {
         it.remove(Keys.simplexExport)
         it.remove(Keys.simplexPortableEnabled)
         it.remove(Keys.simplexSelectedUtcMs)
+        it.remove(Keys.simplexDirectEnabled)
+        it.remove(Keys.simplexEmergencyEraseEnabled)
         it.remove(Keys.genericTree)
         it.remove(Keys.individualDocuments)
         it.remove(Keys.exportInterval)

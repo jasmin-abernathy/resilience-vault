@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.lepotager.resiliencevault.BuildConfig
+import org.lepotager.resiliencevault.connectors.simplex.SimplexCooperativeClient
 import org.lepotager.resiliencevault.export.ExportDueStatus
 import org.lepotager.resiliencevault.export.ExportInterval
 import org.lepotager.resiliencevault.export.ExportSchedule
@@ -53,7 +54,11 @@ internal class AndroidPortableExportRunner private constructor(private val app: 
                     val settings = VaultSettings(app)
                     val source = settings.snapshot.first()
                     val sourceAuthorities = source.portableSourceUris().map { checkNotNull(it.authority) }.toSet()
-                    require(sourceAuthorities.isNotEmpty() && destination.authority !in sourceAuthorities)
+                    require((sourceAuthorities.isNotEmpty() || source.simplexDirectEnabled) && destination.authority !in sourceAuthorities)
+                    if (source.simplexDirectEnabled) {
+                        check(SimplexCooperativeClient.exportReady())
+                        checkIndependentSimplexDestination(app, destination)
+                    }
                     val keyBytes = checkNotNull(resolver.openInputStream(publicKeyDocument)).use {
                         readBounded(it, PortableRecoveryArchive.MAX_KEYSET_BYTES)
                     }
@@ -141,7 +146,7 @@ internal class AndroidPortableExportRunner private constructor(private val app: 
                 val source = settings.snapshot.first()
                 val enrollment = config.read() ?: return@withContext PortableRunResult.BLOCKED
                 if (!enrollment.armed) return@withContext PortableRunResult.BLOCKED
-                if (source.portableSourceUris().isEmpty())
+                if (source.portableSourceUris().isEmpty() && !source.simplexDirectEnabled)
                     return@withContext PortableRunResult.BLOCKED
                 val now = System.currentTimeMillis()
                 val last = enrollment.lastCopyUtcMs.takeIf { enrollment.lastSourceRevision == source.selectionRevision }
@@ -150,11 +155,18 @@ internal class AndroidPortableExportRunner private constructor(private val app: 
                 val authorities = source.portableSourceUris().map {
                     checkNotNull(it.authority)
                 }.toSet()
+                if (source.simplexDirectEnabled) checkIndependentSimplexDestination(app, enrollment.destination)
                 val destination = SafRecoveryDestination(app, enrollment.destination, authorities)
+                // No fallback to a stale manual ZIP if the explicitly selected live source refuses.
+                val fresh = if (source.simplexDirectEnabled) SimplexCooperativeClient(app).acquireFreshArchive() else null
+                try {
+                val selected = SafExportSources(app.contentResolver).entries(source,
+                    includeSimplex = source.simplexPortableEnabled && !source.simplexDirectEnabled) +
+                    (fresh?.let { sequenceOf(it.entry()) } ?: emptySequence())
                 val receipt = PortableExportTransaction(stageDirectory(app), SelectedExportFiles::sync)
                     .export(enrollment.recipient(), AndroidPortableSigner.existing(enrollment.signerFingerprint),
-                        SafExportSources(app.contentResolver).entries(source, includeSimplex = source.simplexPortableEnabled),
-                        destination, now, allowSimplex = source.simplexPortableEnabled) {
+                        selected,
+                        destination, now, allowSimplex = source.simplexPortableEnabled || source.simplexDirectEnabled) {
                         val current = settings.snapshot.first()
                         check(ready() && current.selectionRevision == source.selectionRevision &&
                             (manual || current.exportInterval != ExportInterval.MANUAL) &&
@@ -163,6 +175,7 @@ internal class AndroidPortableExportRunner private constructor(private val app: 
                 check(settings.snapshot.first().selectionRevision == source.selectionRevision)
                 config.recordCopy(enrollment.revision, source.selectionRevision, receipt)
                 PortableRunResult.COPIED
+                } finally { fresh?.close() }
             }
         }) {
             is VaultLeaseExecution.Blocked -> PortableRunResult.BLOCKED
@@ -174,5 +187,12 @@ internal class AndroidPortableExportRunner private constructor(private val app: 
 
 // Explicit opt-in: a previously selected manual SimpleX URI is not silently enrolled.
 private fun VaultSettingsSnapshot.portableSourceUris() =
-    listOfNotNull(signalTreeUri, genericTreeUri, simplexExportUri.takeIf { simplexPortableEnabled }) +
+    listOfNotNull(signalTreeUri, genericTreeUri, simplexExportUri.takeIf { simplexPortableEnabled && !simplexDirectEnabled }) +
         individualDocumentUris
+
+
+private fun checkIndependentSimplexDestination(context: Context, uri: Uri) {
+    val authority = checkNotNull(uri.authority)
+    check(!authority.startsWith(SimplexCooperativeClient.PACKAGE + "."))
+    check(context.packageManager.resolveContentProvider(authority, 0)?.packageName != SimplexCooperativeClient.PACKAGE)
+}

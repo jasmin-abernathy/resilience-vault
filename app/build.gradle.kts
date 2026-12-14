@@ -37,6 +37,8 @@ android {
         buildConfigField("boolean", "SMS_REMOTE_PANIC_READY", "false")
         buildConfigField("boolean", "PRODUCTION_CRYPTO_READY", "false")
         buildConfigField("boolean", "PORTABLE_BACKGROUND_READY", "false")
+        buildConfigField("boolean", "SIMPLEX_BRIDGE_READY", "false")
+        buildConfigField("boolean", "SIMPLEX_COOPERATIVE_ERASE_READY", "false")
     }
 
     buildTypes {
