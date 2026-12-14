@@ -106,3 +106,13 @@ jobs:
       - name: Run instrumented tests on an isolated Android emulator
         shell: bash
         run: bash tools/test-android-emulator.sh
+
+
+      - name: Preserve synthetic emulator test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rv-emulator-test-reports
+          path: ${{ runner.temp }}/rv-test-reports/
+          if-no-files-found: ignore
+          retention-days: 7
