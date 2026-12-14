@@ -23,3 +23,15 @@ Références :
 - https://openssl-library.org/news/openssl-3.5-notes/
 - https://developer.android.com/ndk/downloads
 - https://developer.android.com/guide/practices/page-sizes
+
+## Noyau de sélection/pagination en recette
+
+Le port `TelegramHistoryReader` et son parcours borné sont implémentés avec des fixtures : choix
+explicite de 1 à 64 chats, pages officielles de taille maximale 100, recul strict du curseur
+(même lorsqu'une page non vide est courte), dédoublonnage uniquement de la frontière répétée,
+refus d'un autre chat, des retours hors ordre, des curseurs bloqués et des limites dépassées.
+Une erreur transport ou annulation n'est jamais assimilée à une fin d'historique. Le consommateur
+doit être un staging chiffré transactionnel et ne publier qu'une fois la traversée réussie.
+Le modèle d'autorisation n'ouvre l'historique qu'à l'état READY ; tout état inconnu bloque.
+Ces tests n'ouvrent aucun compte et ne constituent pas encore le raccordement effectif JNI,
+l'UI de sélection, l'export des médias ni un instantané atomique.
