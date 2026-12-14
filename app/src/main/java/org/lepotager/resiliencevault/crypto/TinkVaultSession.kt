@@ -14,6 +14,8 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicReference
@@ -94,6 +96,80 @@ internal class TinkVaultSession private constructor(
         }
         checkLive()
         return output.toByteArray()
+    }
+
+    /**
+     * Same RVB1/Tink object envelope as encryptObject, for bounded streaming exports.
+     * Destination is owned by the caller and MUST be private, uncommitted ciphertext staging.
+     * A failed producer may leave a valid encrypted prefix: never publish unless the entire
+     * producer, stream close, read-back verification and durable commit succeed.
+     */
+    internal suspend fun <T> encryptStreamingObject(
+        binding: VaultBinding, destination: OutputStream,
+        produce: suspend (OutputStream) -> T,
+    ): T {
+        validate(binding, VaultBinding.Purpose.OBJECT_DATA)
+        val objectKey = KeysetHandle.generateNew(PredefinedStreamingAeadParameters.AES256_GCM_HKDF_1MB)
+        val aad = binding.associatedData()
+        val wrapped = TinkProtoKeysetFormat.serializeEncryptedKeyset(
+            objectKey, epochKey().aead(), binding.copy(purpose = VaultBinding.Purpose.OBJECT_KEY).associatedData(),
+            RegistryConfiguration.get()
+        )
+        check(wrapped.size in 1..MAX_KEYSET_BYTES)
+        DataOutputStream(destination).apply { write(aad); writeInt(wrapped.size); write(wrapped) }
+        val shield = object : OutputStream() {
+            override fun write(b: Int) { checkLive(); destination.write(b) }
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                checkLive(); destination.write(b, off, len)
+            }
+            override fun flush() = destination.flush()
+        }
+        val result = objectKey.streaming().newEncryptingStream(shield, aad).use { encrypted ->
+            produce(object : OutputStream() {
+                override fun write(b: Int) { checkLive(); encrypted.write(b) }
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    checkLive(); encrypted.write(b, off, len)
+                }
+                override fun flush() = encrypted.flush()
+            })
+        }
+        currentCoroutineContext().ensureActive()
+        checkLive()
+        return result
+    }
+
+    /** Authenticates a staged streaming object to EOF, without exposing decrypted bytes. */
+    internal suspend fun verifyStreamingObject(binding: VaultBinding, source: InputStream,
+                                               maxPlainBytes: Long): Long {
+        validate(binding, VaultBinding.Purpose.OBJECT_DATA)
+        require(maxPlainBytes > 0)
+        val input = DataInputStream(source)
+        val aad = ByteArray(120).also(input::readFully)
+        require(MessageDigest.isEqual(aad, binding.associatedData()))
+        val size = input.readInt()
+        require(size in 1..MAX_KEYSET_BYTES)
+        val wrapped = ByteArray(size).also(input::readFully)
+        val objectKey = TinkProtoKeysetFormat.parseEncryptedKeyset(
+            wrapped, epochKey().aead(), binding.copy(purpose = VaultBinding.Purpose.OBJECT_KEY).associatedData(),
+            RegistryConfiguration.get()
+        )
+        requireKeyType(objectKey, streaming = true)
+        val buffer = ByteArray(64 * 1024)
+        try {
+            var count = 0L
+            objectKey.streaming().newDecryptingStream(input, aad).use { stream ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    checkLive()
+                    val n = stream.read(buffer)
+                    if (n < 0) break
+                    check(n > 0 && n.toLong() <= maxPlainBytes - count)
+                    count += n
+                }
+            }
+            checkLive()
+            return count
+        } finally { buffer.fill(0) }
     }
 
     /** Returns only after final segment authentication and EOF; no caller-visible partial plaintext. */

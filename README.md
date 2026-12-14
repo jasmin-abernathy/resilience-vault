@@ -99,3 +99,10 @@ Le dépôt est public mais ne contient pas encore de fichier `LICENSE`. Une lice
 ## SimpleX — portée actuelle
 
 Le connecteur peut mémoriser une archive ZIP exportée manuellement via SAF et vérifier sa lisibilité et sa signature ZIP ; **aucun transfert, restauration ou effacement SimpleX n'est activé**. La destruction future de la base privée de SimpleX dépendra d'une API coopérative intégrée côté SimpleX. Voir `docs/SIMPLEX-INTEGRATION.md` pour les risques et la séparation du coffre de récupération.
+
+## Reprise du 14 décembre — exports et suppression locale
+
+La branche de travail ajoute un réglage de cadence, un pipeline interne de snapshot ZIP
+en flux Tink, et un raccordement interne du bouton local à l'admission persistante.
+Les verrous de production restent fermés : aucun worker de fond, upload, restauration de
+production ni effacement réel activé. Voir [état détaillé et limites](docs/EXPORTS-LOCAL-PANIC-2026-12-14.md).
